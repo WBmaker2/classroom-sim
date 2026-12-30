@@ -1,0 +1,266 @@
+// 도메인 타입. 모든 시뮬레이션 상태는 이 파일의 타입으로 표현되는 순수 데이터다.
+
+export type MetricKey = "participation" | "safety" | "fairness" | "responsibility";
+export type Metrics = Record<MetricKey, number>;
+export type Week = 1 | 2 | 3 | 4;
+export type Mood = "good" | "ok" | "uneasy" | "quiet";
+
+export type RelationKind = "close" | "awkward";
+export type Relation = { studentId: string; kind: RelationKind };
+
+export type StudentProfile = {
+  id: string;
+  name: string;
+  interests: [string, string];
+  note: string;
+  relation: Relation[];
+  sensitivity: Partial<Record<MetricKey, number>>;
+  initial: Metrics;
+};
+
+export type StudentState = {
+  id: string;
+  metrics: Metrics;
+  mood: Mood;
+};
+
+export type AppSettings = {
+  fontSize: "md" | "lg";
+  theme: "light" | "dark";
+  reducedMotion: boolean;
+};
+
+export type PerCondition = {
+  studentId?: string;
+  relation?: RelationKind;
+  noteIncludes?: string;
+};
+
+export type EffectRule = {
+  metric: MetricKey;
+  base: number;
+  per?: PerCondition;
+  multiplier?: number;
+  appliesTo?: "all" | "selected" | "condition";
+  reason: string;
+};
+
+export type StudentReaction = {
+  studentId: string;
+  text: string;
+};
+
+export type SeatingPlan = "random" | "friends" | "quiet";
+export type GroupingPlan = "friends" | "mixed" | "student";
+
+export type DecisionOption = {
+  id: string;
+  label: string;
+  detail: string;
+  tags: string[];
+  effects: EffectRule[];
+  studentReactions: StudentReaction[];
+  seatingPlan?: SeatingPlan;
+  groupingPlan?: GroupingPlan;
+};
+
+export type CardCategory =
+  | "seating"
+  | "rules"
+  | "grouping"
+  | "conflict"
+  | "praise"
+  | "budget"
+  | "assessment"
+  | "closing";
+
+export type DecisionCard = {
+  id: string;
+  week: Week;
+  category: CardCategory;
+  title: string;
+  situation: string;
+  question: string;
+  relationSensitive?: boolean;
+  options: DecisionOption[];
+  reflectionPrompt?: string;
+  /** `appliesTo: "selected"` 규칙이 적용될 학생들. */
+  focusStudentIds?: string[];
+};
+
+export type EventVariant = {
+  /** 그 주 월요일 결정 선택지의 태그 중 하나와 일치하면 이 변형을 쓴다. */
+  whenTag: string;
+  situation: string;
+  question?: string;
+  options?: DecisionOption[];
+};
+
+export type EventCard = {
+  id: string;
+  week: Week;
+  kind: "auto" | "choice";
+  category: CardCategory;
+  title: string;
+  situation: string;
+  question?: string;
+  relationSensitive?: boolean;
+  options: DecisionOption[];
+  variants?: EventVariant[];
+};
+
+export type Phase =
+  | "decision"
+  | "decisionResult"
+  | "event"
+  | "eventResult"
+  | "weekSummary"
+  | "finished";
+
+export type DecisionResult = {
+  before: Metrics;
+  after: Metrics;
+  deltas: Metrics;
+  reactions: { studentId: string; name: string; text: string }[];
+  reasons: string[];
+  studentChanges: { studentId: string; name: string; deltas: Metrics; totalAbs: number }[];
+  completedWeek: boolean;
+};
+
+export type ChoiceLogEntry = {
+  week: Week;
+  cardId: string;
+  optionId: string;
+  /** 1=월요일 결정, 2=화요일 사건, 4=목요일 사건, 3=수요일(확장 여지) */
+  day: number;
+};
+
+export type WeekReflection = {
+  week: Week;
+  tags: string[];
+  memo: string;
+};
+
+export type PendingDecision = {
+  cardId: string;
+  optionId: string;
+  result: DecisionResult;
+};
+
+export type PendingEvent = {
+  cardId: string;
+  optionId: string;
+  variantTag: string | null;
+  result: DecisionResult;
+};
+
+export type GameState = {
+  seed: number;
+  className: string;
+  week: Week;
+  phase: Phase;
+  students: StudentState[];
+  profiles: StudentProfile[];
+  classMetrics: Metrics;
+  initialMetrics: Metrics;
+  history: { week: Week; metrics: Metrics }[];
+  choiceLog: ChoiceLogEntry[];
+  reflections: WeekReflection[];
+  predicted: string;
+  pendingCardId: string | null;
+  pendingEventIds: string[];
+  eventCursor: number;
+  currentEventId: string | null;
+  lastDecision: PendingDecision | null;
+  lastEvent: PendingEvent | null;
+  weekEvents: { cardId: string; optionId: string; deltas: Metrics }[];
+  finalReflection: { q: string; a: string }[];
+  weekStartSnapshot: GameState | null;
+  /** 앞줄 4명 + 뒷줄 4명(행 우선). 각 열이 한 모둠이다. */
+  seatOrder: string[];
+  /** studentId → 모둠 번호(0~3). 같은 열에 앉은 두 학생이 같은 모둠 번호를 갖는다. */
+  groups: Record<string, number>;
+  settings: AppSettings;
+  version: 1;
+};
+
+export type ContentPack = {
+  version: 1;
+  packId: string;
+  title: string;
+  students: StudentProfile[];
+  decisionCards: DecisionCard[];
+  eventCards: EventCard[];
+  weeklyReflectionQuestions: Record<Week, [string, string]>;
+  finalReflectionQuestions: [string, string, string];
+};
+
+export type WeeklySummary = {
+  week: Week;
+  theme: string;
+  startMetrics: Metrics;
+  endMetrics: Metrics;
+  deltas: Metrics;
+  biggestChange: { metric: MetricKey; delta: number; changed: boolean };
+  reactions: { studentId: string; name: string; text: string }[];
+  events: { cardId: string; title: string; optionLabel: string; deltas: Metrics }[];
+  questions: [string, string];
+  suggestedTags: string[];
+};
+
+export type StudentReflection = {
+  studentId: string;
+  name: string;
+  text: string;
+};
+
+export type MetricReading = {
+  metric: MetricKey;
+  label: string;
+  value: number;
+  level: string;
+  reading: string;
+};
+
+export type EndingChoice = {
+  week: Week;
+  day: number;
+  cardId: string;
+  cardTitle: string;
+  optionId: string;
+  optionLabel: string;
+  tags: string[];
+};
+
+export type EndingReport = {
+  className: string;
+  seed: number;
+  metrics: Metrics;
+  initialMetrics: Metrics;
+  history: { week: Week; metrics: Metrics }[];
+  metricReadings: MetricReading[];
+  story: string;
+  storySentences: string[];
+  topTags: string[];
+  studentReflections: StudentReflection[];
+  choices: EndingChoice[];
+  reflections: WeekReflection[];
+  finalReflection: { q: string; a: string }[];
+  disclaimer: string;
+};
+
+export type RunSummary = {
+  id: string;
+  seed: number;
+  className: string;
+  /** ISO 날짜 문자열 */
+  date: string;
+  metrics: Metrics;
+  initialMetrics: Metrics;
+  tags: string[];
+  cardIds: string[];
+  history: { week: Week; metrics: Metrics }[];
+  choices: EndingChoice[];
+  story: string;
+  weeklyReflectionCount: number;
+};
