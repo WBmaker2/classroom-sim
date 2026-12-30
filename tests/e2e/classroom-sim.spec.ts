@@ -276,13 +276,13 @@ test.describe("가상 학급 경영 시뮬레이터", () => {
     await page.keyboard.press("Escape");
     await expect(board).toHaveCount(0);
 
-    await page.getByRole("button", { name: "보기" }).first().click();
+    await page.getByRole("button", { name: "보기", exact: true }).first().click();
     const detail = page.getByRole("dialog");
     await expect(detail).toContainText("기록 5 · 지난 운영");
     await expect(detail).toContainText("기록 5의 4주 이야기입니다.");
     await page.keyboard.press("Escape");
     await expect(detail).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "보기" }).first()).toBeFocused();
+    await expect(page.getByRole("button", { name: "보기", exact: true }).first()).toBeFocused();
 
     // 1차 확인에서 취소하면 기록이 남는다.
     await page.getByRole("button", { name: "기록 5 기록 삭제" }).click();
