@@ -62,6 +62,8 @@ export type DecisionOption = {
   studentReactions: StudentReaction[];
   seatingPlan?: SeatingPlan;
   groupingPlan?: GroupingPlan;
+  /** 선택지 단위로 관계 보정을 켤 때 쓴다. 카드/사건의 relationSensitive와 함께 OR로 동작한다. */
+  relationSensitive?: boolean;
 };
 
 export type CardCategory =

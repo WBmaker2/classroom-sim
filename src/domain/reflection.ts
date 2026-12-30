@@ -16,7 +16,6 @@ import {
   metricDeltas,
   metricReading,
 } from "./metrics.ts";
-import { rngFromSeed } from "./rng.ts";
 import type {
   EndingChoice,
   EndingReport,
@@ -81,9 +80,9 @@ const THEME_CLAUSES: ThemeClause[] = [
   { tags: ["질서", "명확", "규칙", "기준"], clause: "분명한 약속으로 하루를 정돈하고" },
   { tags: ["공정", "순서", "기회"], clause: "모두에게 고른 기회를 주려 노력하고" },
   { tags: ["배려", "지원", "경청", "초대"], clause: "어려운 순간에 서로의 이야기를 들으며" },
-  { tags: ["책임", "협력", "점검"], clause: "맡은 일을 함께 나누어 해내고" },
+  { tags: ["책임", "협력", "점검"], clause: "맡은 일을 함께 나누어 해내며" },
   { tags: ["친구", "어울림", "관계"], clause: "서로를 알아 가는 시간을 만들고" },
-  { tags: ["기록", "이야기", "마무리"], clause: "4주를 이야기로 남기며" },
+  { tags: ["기록", "이야기", "마무리"], clause: "지난 시간을 이야기로 남기며" },
 ];
 
 function countTags(state: GameState): Map<string, number> {
@@ -120,12 +119,12 @@ function buildOpeningSentence(state: GameState): string {
     .slice(0, 2);
 
   if (chosen.length === 0) {
-    return "우리 반은 4주 동안 작은 결정을 하나씩 함께 풀어 가며 4주를 보냈어요.";
+    return "우리 반은 작은 결정을 하나씩 함께 풀어 가며 4주를 보냈어요.";
   }
   if (chosen.length === 1) {
-    return `우리 반은 4주 동안 ${chosen[0].theme.clause} 4주를 보냈어요.`;
+    return `우리 반은 ${chosen[0].theme.clause} 4주를 보냈어요.`;
   }
-  return `우리 반은 4주 동안 ${chosen[0].theme.clause} ${chosen[1].theme.clause} 4주를 보냈어요.`;
+  return `우리 반은 ${chosen[0].theme.clause} ${chosen[1].theme.clause} 4주를 보냈어요.`;
 }
 
 const SUBJECT_PARTICLE: Record<MetricKey, string> = {
@@ -161,7 +160,7 @@ function endingPlacePhrase(metric: MetricKey, value: number): string {
 function buildStorySentences(state: GameState): string[] {
   const opening = buildOpeningSentence(state);
   const m = state.classMetrics;
-  const summary = `그 결과 참여 ${m.participation}, 안전 ${m.safety}, 공정 ${m.fairness}, 책임 ${m.responsibility}로 마무리되었어요.`;
+  const summary = `그 결과 참여 ${m.participation}, 안전 ${m.safety}, 공정 ${m.fairness}, 책임 ${m.responsibility}, 이렇게 네 지표로 마무리되었어요.`;
 
   const gains = metricDeltas(state.initialMetrics, state.classMetrics);
   let grownMetric: MetricKey | null = null;
@@ -179,7 +178,7 @@ function buildStorySentences(state: GameState): string[] {
 
   let growthSentence: string;
   if (grownMetric && grownValue > 0) {
-    growthSentence = `처음보다 ${SUBJECT_PARTICLE[grownMetric]} ${grownValue}만큼 자랐고, ${TOPIC_PARTICLE[lowestMetric]} ${m[lowestMetric]}로 ${endingPlacePhrase(lowestMetric, m[lowestMetric])}예요.`;
+    growthSentence = `처음보다 ${SUBJECT_PARTICLE[grownMetric]} ${grownValue}만큼 자랐고, ${TOPIC_PARTICLE[lowestMetric]} ${m[lowestMetric]}, ${endingPlacePhrase(lowestMetric, m[lowestMetric])}예요.`;
   } else {
     const values = METRIC_KEYS.map((key) => m[key]);
     growthSentence = `처음과 견주어 크게 오른 지표는 없었지만, 네 지표 모두 ${Math.min(...values)}~${Math.max(...values)} 사이에서 꾸준히 이어졌어요.`;
@@ -246,7 +245,11 @@ const NEUTRAL_TEMPLATES = [
   "우리 반의 이야기를 옆에서 지켜보며 많은 걸 배웠어요.",
 ];
 
-function buildStudentReflection(state: GameState, profile: StudentProfile): StudentReflection {
+function buildStudentReflection(
+  state: GameState,
+  profile: StudentProfile,
+  templateCursor: Map<string, number>,
+): StudentReflection {
   const finalMetrics = state.students.find((student) => student.id === profile.id)?.metrics ?? profile.initial;
   const changes = metricDeltas(profile.initial, finalMetrics);
 
@@ -261,13 +264,19 @@ function buildStudentReflection(state: GameState, profile: StudentProfile): Stud
       topDelta = changes[key];
     }
   }
-  const rng = rngFromSeed(`student-reflection:${state.seed}:${profile.id}:${topMetric ?? "neutral"}:${topDelta > 0 ? "up" : "down"}`);
+  // 같은 방향의 소회가 겹치지 않도록 학생 순서대로 문장을 돌려 쓴다. (시드와 무관하게 결정적)
   let text: string;
   if (!topMetric || topDelta === 0) {
-    text = NEUTRAL_TEMPLATES[rng.int(0, NEUTRAL_TEMPLATES.length - 1)];
+    const cursor = templateCursor.get("neutral") ?? 0;
+    text = NEUTRAL_TEMPLATES[cursor % NEUTRAL_TEMPLATES.length];
+    templateCursor.set("neutral", cursor + 1);
   } else {
-    const templates = STUDENT_TEMPLATES[topMetric][topDelta > 0 ? "up" : "down"];
-    text = templates[rng.int(0, templates.length - 1)];
+    const direction = topDelta > 0 ? "up" : "down";
+    const key = `${topMetric}:${direction}`;
+    const templates = STUDENT_TEMPLATES[topMetric][direction];
+    const cursor = templateCursor.get(key) ?? 0;
+    text = templates[cursor % templates.length];
+    templateCursor.set(key, cursor + 1);
   }
   return { studentId: profile.id, name: profile.name, text };
 }
@@ -312,6 +321,7 @@ export function buildEnding(state: GameState): EndingReport {
   const sortedHistory = [...state.history]
     .map((item) => ({ week: item.week, metrics: cloneMetrics(item.metrics) }))
     .sort((a, b) => a.week - b.week);
+  const templateCursor = new Map<string, number>();
 
   return {
     className: state.className,
@@ -323,7 +333,7 @@ export function buildEnding(state: GameState): EndingReport {
     story: storySentences.join(" "),
     storySentences,
     topTags: collectTopTags(state).slice(0, 6),
-    studentReflections: state.profiles.map((profile) => buildStudentReflection(state, profile)),
+    studentReflections: state.profiles.map((profile) => buildStudentReflection(state, profile, templateCursor)),
     choices,
     reflections: state.reflections.map((reflection) => ({
       week: reflection.week,

@@ -4,10 +4,13 @@
   "version": "1.0.0",
   "type": "module",
   "description": "가상 학급 경영 시뮬레이터 — 4주 동안 가상 학급을 운영하며 참여·안전·공정·책임의 변화를 돌아보는 오프라인 PWA",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "preview": "vite preview --host 127.0.0.1 --port 4178 --strictPort",
     "test": "vitest run",
     "test:watch": "vitest",
     "validate:content": "node scripts/validate-content.mjs",

@@ -275,7 +275,7 @@ export function applyDecision(state: GameState, card: DecisionCard, optionId: st
   const beforeClass = cloneMetrics(working.classMetrics);
   const outcome = evaluateOption(working.profiles, working.students, option, {
     focusIds: card.focusStudentIds ?? [],
-    relationSensitive: Boolean(card.relationSensitive),
+    relationSensitive: Boolean(card.relationSensitive) || Boolean(option.relationSensitive),
     groups,
     beforeClass,
   });
@@ -339,7 +339,7 @@ export function applyEvent(state: GameState, event: EventCard, optionId?: string
   const beforeClass = cloneMetrics(working.classMetrics);
   const outcome = evaluateOption(working.profiles, working.students, chosen, {
     focusIds: [],
-    relationSensitive: Boolean(event.relationSensitive),
+    relationSensitive: Boolean(event.relationSensitive) || Boolean(chosen.relationSensitive),
     groups: working.groups,
     beforeClass,
   });

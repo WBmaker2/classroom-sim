@@ -349,6 +349,10 @@ function validateOptions(
       });
     }
 
+    if (raw.relationSensitive !== undefined && typeof raw.relationSensitive !== "boolean") {
+      errors.push(`${at}: relationSensitive는 불리언이어야 합니다.`);
+    }
+
     if (raw.seatingPlan !== undefined && (typeof raw.seatingPlan !== "string" || !SEATING_PLANS.has(raw.seatingPlan))) {
       errors.push(`${at}: 알 수 없는 seatingPlan '${String(raw.seatingPlan)}'입니다.`);
     }
@@ -515,10 +519,6 @@ function validateEventCards(
       false,
       [],
     );
-    if (isAuto) {
-      // 자동 사건은 선택지 하나를 자동 적용한다. 별도 검증은 위에서 끝났다.
-    }
-
     if (raw.variants !== undefined) {
       if (!Array.isArray(raw.variants) || raw.variants.length === 0) {
         errors.push(`${at}: variants는 비어 있지 않은 배열이어야 합니다.`);
