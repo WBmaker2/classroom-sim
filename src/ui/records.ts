@@ -5,6 +5,7 @@ import { DISCLAIMER } from "../data/content.ts";
 import { getDayLabel } from "../domain/content.ts";
 import { METRIC_KEYS, METRIC_LABEL, formatDeltaValue } from "../domain/metrics.ts";
 import type { RunSummary } from "../domain/types.ts";
+import { openClassroomAggregateModal } from "./classroom-aggregate.ts";
 import { openComparisonBoard } from "./comparison-board.ts";
 import { formatDateKorean, metricPill, tagList } from "./components.ts";
 import { h } from "./dom.ts";
@@ -140,6 +141,11 @@ export function renderRunsSection(): HTMLElement {
         runs.length >= 2
           ? h("button", { type: "button", class: "btn btn-secondary", onClick: () => openComparisonBoard() }, "학급 비교 보드")
           : null,
+        h(
+          "button",
+          { type: "button", class: "btn btn-secondary", onClick: () => openClassroomAggregateModal() },
+          "교실 비교(결과 모으기)",
+        ),
       ),
     ),
     runs.length === 0

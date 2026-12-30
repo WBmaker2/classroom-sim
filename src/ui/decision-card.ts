@@ -9,6 +9,7 @@ import type { PredictedDirection, PredictionMap } from "../domain/types.ts";
 import { tagList } from "./components.ts";
 import { h, qs, qsa } from "./dom.ts";
 import { iconArrowLeft, iconArrowRight } from "./icons.ts";
+import { createReadAloudButton } from "./read-aloud.ts";
 
 const DIRECTION_OPTIONS: { value: PredictedDirection; label: string; arrow: string }[] = [
   { value: "up", label: "오름", arrow: "↑" },
@@ -224,6 +225,13 @@ export function renderDecision(): HTMLElement {
           h("p", { class: "eyebrow" }, `${game.week}주차 · 월요일 · ${categoryLabel} · ${theme}`),
           h("h1", { id: "decision-title", class: "page-title decision-title" }, card.title),
           h("p", { class: "decision-situation" }, card.situation),
+          (() => {
+            const readButton = createReadAloudButton(
+              () => `${card.title}. ${card.situation} 질문. ${card.question} ${card.options.map((option, index) => `${index + 1}번, ${option.label}. ${option.detail}`).join(" ")}`,
+              "카드 읽어 주기",
+            );
+            return readButton ? h("div", { class: "read-aloud-row" }, readButton) : null;
+          })(),
         ),
         form,
       ),

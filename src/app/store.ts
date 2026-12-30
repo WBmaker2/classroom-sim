@@ -26,13 +26,16 @@ import {
   clearState,
   deleteRunById,
   getDefaultStorage,
+  loadLastBackupAt,
   loadRuns,
   loadSettings,
   loadState,
   loadStoredCustomPacks,
+  measureStorageUsage,
   sanitizeInput,
   sanitizePredictionMap,
   sanitizeSettings,
+  saveLastBackupAt,
   saveRunList,
   saveSettings,
   saveState,
@@ -56,6 +59,7 @@ export function applySettingsToDocument(
   root.dataset.fontSize = settings.fontSize;
   root.dataset.reducedMotion = settings.reducedMotion ? "true" : "false";
   root.dataset.contrast = settings.contrast;
+  root.dataset.readableSpacing = settings.readableSpacing ? "true" : "false";
 }
 
 export function createStore(storage: StorageLike | null | undefined = undefined) {
@@ -183,6 +187,19 @@ export function createStore(storage: StorageLike | null | undefined = undefined)
       // 입력 중 포커스가 풀리지 않도록 여기서는 구독자에게 알리지 않고 저장만 한다.
       persistGame();
     },
+    /** 결과 화면에서 '가장 영향을 받은 학생'을 고른다. 화면 깜빡임을 막기 위해 구독자 알림 없이 저장만 한다. */
+    pickImpactStudent(studentId: string): void {
+      const current = requireGame();
+      if (!current.profiles.some((profile) => profile.id === studentId)) return;
+      const cardId = current.lastDecision?.cardId ?? current.pendingCardId ?? "";
+      const others = (current.impactPicks ?? []).filter((pick) => pick.week !== current.week);
+      game = {
+        ...current,
+        impactPicks: [...others, { week: current.week, cardId, studentId }],
+        settings: { ...settings },
+      };
+      persistGame();
+    },
     updateSettings(patch: Partial<AppSettings>): void {
       settings = sanitizeSettings({ ...settings, ...patch });
       if (game) game = { ...game, settings: { ...settings } };
@@ -220,7 +237,17 @@ export function createStore(storage: StorageLike | null | undefined = undefined)
       return { ok: true, errors: [] };
     },
     exportBackup(): BackupFile {
-      return buildBackup(game, runs, settings, getRegisteredCustomPacks(), new Date());
+      const now = new Date();
+      const backup = buildBackup(game, runs, settings, getRegisteredCustomPacks(), now);
+      saveLastBackupAt(now.toISOString(), resolvedStorage);
+      return backup;
+    },
+    /** 설정 화면의 저장 공간·마지막 백업 표시에 쓴다. */
+    getBackupInfo(): { lastBackupAt: string | null; usageBytes: number } {
+      return {
+        lastBackupAt: loadLastBackupAt(resolvedStorage),
+        usageBytes: measureStorageUsage(resolvedStorage),
+      };
     },
     importBackup(raw: unknown): BackupImportResult {
       const checked = validateBackup(raw);

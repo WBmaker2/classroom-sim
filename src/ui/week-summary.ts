@@ -221,6 +221,24 @@ export function renderWeekSummary(): HTMLElement {
   );
 
   const graphAria = METRIC_KEYS.map((key) => formatMetricChange(key, summary.startMetrics[key], summary.endMetrics[key])).join(". ");
+  const impactReaction =
+    summary.impactPick && state.lastDecision?.cardId === summary.impactPick.cardId
+      ? state.lastDecision.result.reactions.find((reaction) => reaction.studentId === summary.impactPick!.studentId)
+      : undefined;
+  const impactCallout = summary.impactPick
+    ? h(
+        "div",
+        { class: "impact-week-callout" },
+        h("span", { class: "impact-week-label" }, "이번 주 가장 크게 영향을 받은 학생"),
+        h(
+          "p",
+          { class: "impact-week-copy" },
+          avatar(summary.impactPick.name),
+          h("strong", {}, summary.impactPick.name),
+          impactReaction ? h("span", { class: "impact-week-quote" }, `“${impactReaction.text}”`) : null,
+        ),
+      )
+    : null;
 
   return h(
     "main",
@@ -263,6 +281,7 @@ export function renderWeekSummary(): HTMLElement {
               h("span", { class: "biggest-change-label" }, "이번 주 가장 큰 변화"),
               h("p", {}, biggestSentence),
             ),
+            impactCallout,
           ),
           branchCompare,
           h(

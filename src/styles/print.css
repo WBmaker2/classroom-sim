@@ -408,6 +408,14 @@
   margin-top: 0;
 }
 
+.print-weekly-impact {
+  margin: 0.5mm 0 0;
+  font-size: 7.8pt;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
 .print-weekly-memo {
   margin: 0.6mm 0 0;
   font-size: 8.4pt;

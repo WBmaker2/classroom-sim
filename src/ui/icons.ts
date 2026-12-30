@@ -80,6 +80,32 @@ export function iconBook(): SVGElement {
   return icon(["M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z", "M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5"]);
 }
 
+export function iconShare(): SVGElement {
+  return icon([
+    "M12 16V4",
+    "M8 8l4-4 4 4",
+    "M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4",
+  ]);
+}
+
+export function iconDownload(): SVGElement {
+  return icon([
+    "M12 4v12",
+    "M8 12l4 4 4-4",
+    "M5 18v1a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1",
+  ]);
+}
+
+export function iconProjector(): SVGElement {
+  return icon([
+    "M3 5h18v11H3z",
+    "M8 20h8",
+    "M12 16v4",
+    "M7 10.5h.01",
+    "M12 8.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z",
+  ]);
+}
+
 /** 네 갈래 실 브랜드 마크: 참여·안전·공정·책임을 네 가닥 실로 표현한다. */
 export function brandMark(): SVGElement {
   const mark = s(

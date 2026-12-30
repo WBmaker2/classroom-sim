@@ -505,6 +505,8 @@ test.describe("가상 학급 경영 시뮬레이터", () => {
     await page.getByRole("button", { name: "설정" }).click();
     const settings = page.getByRole("dialog", { name: "설정" });
     await expect(settings).toBeVisible();
+    await expect(settings.locator(".backup-reminder")).toContainText("아직 백업하지 않았어요");
+    await expect(settings.locator(".backup-usage")).toContainText("이 기기 저장 용량");
 
     const downloadPromise = page.waitForEvent("download");
     await settings.getByRole("button", { name: "백업 내보내기" }).click();
@@ -515,13 +517,17 @@ test.describe("가상 학급 경영 시뮬레이터", () => {
     const backup = JSON.parse(await readFile(savedPath!, "utf8"));
     expect(backup.app).toBe("classroom-sim");
     expect(backup.state.className).toBe("백업 반");
+    await expect(settings.locator(".backup-reminder")).toContainText("오늘 백업했어요");
 
     await settings.locator('input[name="settings-contrast"]').check();
     await expect(page.locator("html")).toHaveAttribute("data-contrast", "high");
+    await settings.locator('input[name="settings-readable-spacing"]').check();
+    await expect(page.locator("html")).toHaveAttribute("data-readable-spacing", "true");
     await page.keyboard.press("Escape");
     await expect(settings).toHaveCount(0);
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("data-contrast", "high");
+    await expect(page.locator("html")).toHaveAttribute("data-readable-spacing", "true");
     await expect(page.locator(".class-topbar")).toContainText("백업 반");
 
     await page.evaluate(() => localStorage.clear());
@@ -538,7 +544,171 @@ test.describe("가상 학급 경영 시뮬레이터", () => {
     await expect(page.locator("html")).toHaveAttribute("data-contrast", "high");
   });
 
-  test("axe 접근성 자동 검사: 홈·수업 운영·교실·의사결정·결과", async ({ page }) => {
+  test("영향 학생·예측 꼬리 질문·타임라인·결과 공유·교실 비교 왕복", async ({ page }) => {
+    test.setTimeout(240_000);
+    await startClass(page, { name: "공유 반", seed: "4821" });
+    await page.getByRole("link", { name: "오늘의 결정 보러 가기" }).click();
+    await expect(page.locator(".page-decision")).toBeVisible();
+    await page.getByRole("button", { name: "공정 예상: 오름" }).click();
+    await page.getByRole("button", { name: "안전 예상: 내림" }).click();
+    await page.locator('input[name="decision-option"]').first().check();
+    await page.locator("#prediction").fill("공정은 오르고 안전은 내려갈 것 같아요");
+    await page.getByRole("button", { name: "이 선택을 한다" }).click();
+    await expect(page).toHaveURL(/#\/result/);
+    await expect(page.locator(".mismatch-followup")).toContainText("예상과 실제가 달랐어요");
+
+    // 영향 받은 학생 선택 → 저장 → 주간 반성에 표시
+    await page.locator(".impact-chip").first().click();
+    await expect(page.locator(".impact-chip[aria-pressed='true']")).toHaveCount(1);
+    await expect(page.locator(".impact-detail")).toContainText("이번 선택 이후의 변화");
+    const pickedName = (await page.locator(".impact-detail-head strong").first().textContent())!.trim();
+    const picked = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || "null").impactPicks, STATE_KEY);
+    expect(picked).toHaveLength(1);
+    expect(picked[0].week).toBe(1);
+
+    await page.locator(".result-actions .btn-primary").first().click();
+    await expect(page.locator(".event-card, .page-week").first()).toBeVisible();
+    await finishEvents(page);
+    await expect(page.locator(".impact-week-callout")).toContainText(pickedName);
+    await completeWeek(page, "1주차 메모");
+    for (let week = 2; week <= 4; week += 1) await playWeek(page, week % 3, `${week}주차 메모`);
+    await expect(page).toHaveURL(/#\/ending/);
+
+    // 타임라인 4주
+    await expect(page.locator(".timeline-item")).toHaveCount(4);
+    await expect(page.locator(".timeline-panel")).toContainText("우리 반 타임라인");
+    await expect(page.locator(".timeline-item").first()).toContainText("첫 자리 배치");
+
+    // 결과 공유: QR·토큰·JSON 내려받기
+    await page.getByRole("button", { name: "결과 공유" }).click();
+    const shareDialog = page.getByRole("dialog", { name: "결과 공유" });
+    await expect(shareDialog).toBeVisible();
+    await expect(shareDialog.locator(".result-share-qr")).toHaveAttribute("src", /^data:image\/png;base64,/, { timeout: 20_000 });
+    const token = await shareDialog.locator("#result-share-token").inputValue();
+    expect(token.startsWith("CSIM1:")).toBe(true);
+
+    const jsonDownloadPromise = page.waitForEvent("download");
+    await shareDialog.getByRole("button", { name: "결과 JSON 내려받기" }).click();
+    const jsonDownload = await jsonDownloadPromise;
+    const jsonPath = await jsonDownload.path();
+    const shared = JSON.parse(await readFile(jsonPath!, "utf8"));
+    expect(shared.kind).toBe("classroom-sim-result");
+    expect(shared.className).toBe("공유 반");
+    expect(shared.choices.length).toBeGreaterThan(0);
+
+    const qrDownloadPromise = page.waitForEvent("download");
+    await shareDialog.getByRole("button", { name: "QR 이미지 저장" }).click();
+    const qrDownload = await qrDownloadPromise;
+    const qrPath = await qrDownload.path();
+    expect(qrDownload.suggestedFilename()).toMatch(/-qr\.png$/);
+    await shareDialog.locator(".result-share-copy-col").getByRole("button", { name: "닫기" }).click();
+    await expect(shareDialog).toHaveCount(0);
+
+    // 인쇄 미리보기에 고른 학생 표시
+    await page.getByRole("link", { name: "반성 카드 인쇄" }).click();
+    await expect(page.locator(".print-weekly-impact").first()).toContainText(pickedName);
+
+    // 홈 → 교실 비교(결과 모으기): QR 이미지 디코딩 + JSON 중복 제거 + 토큰 중복
+    await page.goto("/#/home");
+    await page.getByRole("button", { name: "교실 비교(결과 모으기)" }).click();
+    const aggregateDialog = page.getByRole("dialog", { name: "교실 비교(결과 모으기)" });
+    await expect(aggregateDialog).toBeVisible();
+    await aggregateDialog.locator("#aggregate-qr-files").setInputFiles(qrPath!);
+    await expect(aggregateDialog.locator(".aggregate-metric")).toHaveCount(4, { timeout: 20_000 });
+    await expect(aggregateDialog.locator(".aggregate-loaded-bar .tag")).toHaveText("결과 1개");
+    await expect(aggregateDialog.locator(".aggregate-card")).toHaveCount(12);
+
+    await aggregateDialog.locator("#aggregate-json-files").setInputFiles(jsonPath!);
+    await expect(aggregateDialog.locator(".pack-status")).toContainText("이미 불러온 결과");
+    await expect(aggregateDialog.locator(".aggregate-loaded-bar .tag")).toHaveText("결과 1개");
+
+    await aggregateDialog.locator("#aggregate-token-input").fill(token);
+    await aggregateDialog.getByRole("button", { name: "문자열 불러오기" }).click();
+    await expect(aggregateDialog.locator(".pack-status")).toContainText("중복 1개");
+    await expect(aggregateDialog.locator(".aggregate-loaded-bar .tag")).toHaveText("결과 1개");
+  });
+
+  test("교사용 팩 편집 폼: 실시간 미리보기·JSON 동기화·긴 4주 템플릿 저장", async ({ page }) => {
+    await page.goto("/#/home");
+    await page.getByRole("button", { name: "교사용 팩 편집" }).click();
+    const dialog = page.getByRole("dialog", { name: "교사용 팩 편집" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("tab", { name: "카드 편집" })).toHaveAttribute("aria-selected", "true");
+    await expect(dialog.locator("#pack-card-title")).toHaveValue("첫인사, 이름 외우기");
+
+    await dialog.locator("#pack-title").fill("폼으로 만든 팩");
+    await dialog.locator("#pack-card-title").fill("첫인사 이름 빙고");
+    await expect(dialog.locator(".pack-preview-card-title")).toHaveText("첫인사 이름 빙고");
+    await expect(dialog.locator(".pack-balance-summary")).toContainText("한쪽으로 치우치지 않았어요");
+
+    await dialog.getByRole("tab", { name: "JSON" }).click();
+    await expect(dialog.locator("#pack-json")).toHaveValue(/폼으로 만든 팩/);
+    await expect(dialog.locator("#pack-json")).toHaveValue(/첫인사 이름 빙고/);
+    await dialog.getByRole("tab", { name: "카드 편집" }).click();
+    await expect(dialog.locator("#pack-panel-form")).toBeVisible();
+
+    await dialog.getByRole("button", { name: "이 주차 카드 추가" }).click();
+    await expect(dialog.locator("#pack-card-select option")).toHaveCount(5);
+    await dialog.getByRole("button", { name: "선택지 추가" }).click();
+    await expect(dialog.locator(".pack-option-editor")).toHaveCount(3);
+    const firstOption = dialog.locator(".pack-option-editor").first();
+    const effectsBefore = await firstOption.locator(".pack-effect-row").count();
+    await firstOption.getByRole("button", { name: "효과 규칙 추가" }).click();
+    await expect(firstOption.locator(".pack-effect-row")).toHaveCount(effectsBefore + 1);
+    await firstOption.getByLabel("효과 1 적용 대상").selectOption("condition");
+    await expect(firstOption.locator(".pack-condition-row")).toBeVisible();
+
+    await dialog.getByRole("button", { name: "검증하고 저장" }).first().click();
+    await expect(dialog.locator(".pack-status")).toContainText("사용자 팩을 저장했어요");
+    await expect(dialog.locator(".pack-errors")).toBeHidden();
+
+    // 긴 4주 템플릿(기본 팩 복제, 16장)도 폼에서 열고 저장할 수 있다.
+    await dialog.getByRole("button", { name: "긴 4주 템플릿" }).click();
+    await expect(dialog.locator("#pack-card-select option")).toHaveCount(16);
+    await expect(dialog.locator("#pack-difficulty")).toHaveValue("middle");
+    await expect(dialog.locator(".pack-option-editor")).toHaveCount(3);
+    await dialog.getByRole("button", { name: "검증하고 저장" }).first().click();
+    await expect(dialog.locator(".pack-status")).toContainText("사용자 팩을 저장했어요");
+    await expect(dialog.locator(".pack-errors")).toBeHidden();
+    await dialog.getByRole("button", { name: "닫기" }).last().click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator("#pack-id option")).toHaveCount(7);
+  });
+
+  test("수업 운영 모드: 프로젝터 모드·관찰 메모 자동 저장·내려받기", async ({ page }) => {
+    await page.goto("/#/lesson");
+    await expect(page.locator(".page-lesson")).toBeVisible();
+    await expect(page.locator(".read-aloud-button")).toContainText("질문 읽어 주기");
+    await page.locator("#lesson-notes").fill("1모둠: 공정함을 고민함\n조용한 친구가 발표함");
+    await expect(page.locator(".lesson-notes-status")).toContainText("자동 저장됨");
+    const savedNotes = await page.evaluate(() => JSON.parse(localStorage.getItem("classroom-sim:v1:lesson-notes") || '""'));
+    expect(savedNotes).toBe("1모둠: 공정함을 고민함\n조용한 친구가 발표함");
+
+    const notesDownloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: "관찰 메모 내려받기(.json)" }).click();
+    const notesDownload = await notesDownloadPromise;
+    const notes = JSON.parse(await readFile((await notesDownload.path())!, "utf8"));
+    expect(notes.app).toBe("classroom-sim-lesson-notes");
+    expect(notes.notes).toContain("1모둠");
+
+    await page.getByRole("button", { name: "프로젝터 모드" }).click();
+    const projector = page.getByRole("dialog", { name: "수업 진행 화면" });
+    await expect(projector).toBeVisible();
+    await expect(projector.locator(".projector-clock")).toHaveText("40:00");
+    await projector.getByRole("button", { name: "타이머 시작" }).click();
+    await expect.poll(async () => projector.locator(".projector-clock").textContent()).not.toBe("40:00");
+    await projector.getByRole("button", { name: "다음 질문 →" }).click();
+    await expect(projector.locator(".projector-question-count")).toHaveText("질문 2 / 6");
+    await expect(page.locator(".question-count")).toHaveText("질문 2 / 6");
+    await page.keyboard.press("Escape");
+    await expect(projector).toHaveCount(0);
+
+    await page.reload();
+    await expect(page.locator("#lesson-notes")).toHaveValue("1모둠: 공정함을 고민함\n조용한 친구가 발표함");
+    await expect(page.locator(".lesson-notes-status")).toContainText("불러온 메모");
+  });
+
+  test("axe 접근성 자동 검사: 홈·수업 운영·프로젝터·교실·의사결정·결과", async ({ page }) => {
     await page.goto("/#/home");
     await expect(page.locator(".page.home")).toBeVisible();
     await expectNoAxeViolations(page, "홈");
@@ -546,6 +716,11 @@ test.describe("가상 학급 경영 시뮬레이터", () => {
     await page.getByRole("link", { name: "수업 운영 모드 열기" }).click();
     await expect(page.locator(".page-lesson")).toBeVisible();
     await expectNoAxeViolations(page, "수업 운영 모드");
+    await page.getByRole("button", { name: "프로젝터 모드" }).click();
+    await expect(page.getByRole("dialog", { name: "수업 진행 화면" })).toBeVisible();
+    await expectNoAxeViolations(page, "프로젝터 모드");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".projector-mode")).toHaveCount(0);
 
     await page.goto("/#/home");
     await startClass(page, { name: "접근성 반", seed: "5" });

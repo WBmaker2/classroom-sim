@@ -2,6 +2,7 @@
 
 import { store } from "../app/store.ts";
 import { DISCLAIMER } from "../data/content.ts";
+import { formatByteSize, getBackupReminder } from "../domain/storage-status.ts";
 import { h } from "./dom.ts";
 import { iconInfo, iconTrash } from "./icons.ts";
 import { confirmTwice, openConfirmDialog, openModal } from "./modal.ts";
@@ -20,6 +21,14 @@ function downloadJson(filename: string, text: string): void {
 
 function compactDate(date: Date): string {
   return `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, "0")}${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function formatBackupMoment(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const datePart = `${date.getFullYear()}.${String(date.getMonth() + 1).padStart(2, "0")}.${String(date.getDate()).padStart(2, "0")}`;
+  const timePart = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+  return `${datePart} ${timePart}`;
 }
 
 export function openSettingsModal(): void {
@@ -97,6 +106,23 @@ export function openSettingsModal(): void {
         }),
       );
 
+      const spacingRow = h(
+        "label",
+        { class: "toggle-row" },
+        h(
+          "span",
+          { class: "toggle-copy" },
+          h("strong", {}, "읽기 편한 간격"),
+          h("span", {}, "줄 간격·자간·단어 간격을 넓혀 긴 글을 읽기 쉽게 보여 줘요."),
+        ),
+        h("input", {
+          type: "checkbox",
+          name: "settings-readable-spacing",
+          checked: settings.readableSpacing,
+          onChange: (event: Event) => store.updateSettings({ readableSpacing: (event.currentTarget as HTMLInputElement).checked }),
+        }),
+      );
+
       const contrastRow = h(
         "label",
         { class: "toggle-row" },
@@ -121,6 +147,27 @@ export function openSettingsModal(): void {
         h("div", {}, h("strong", {}, "소리 없음"), h("p", {}, "이 앱은 알림음이나 배경 음악을 사용하지 않아요. 조용한 교실에서도 그대로 쓸 수 있어요.")),
       );
 
+      const backupStatusBox = h("div", { class: "backup-status-card", "aria-live": "polite" });
+      const renderBackupStatus = (): void => {
+        const info = store.getBackupInfo();
+        const reminder = getBackupReminder(info.lastBackupAt, new Date());
+        backupStatusBox.replaceChildren(
+          h(
+            "p",
+            { class: "backup-usage" },
+            h("span", {}, "이 기기 저장 용량 "),
+            h("strong", {}, formatByteSize(info.usageBytes)),
+          ),
+          h(
+            "p",
+            { class: "backup-last" },
+            info.lastBackupAt ? `마지막 백업: ${formatBackupMoment(info.lastBackupAt)}` : "마지막 백업: 아직 없음",
+          ),
+          h("p", { class: `backup-reminder${reminder.stale ? " is-stale" : ""}` }, reminder.message),
+        );
+      };
+      renderBackupStatus();
+
       const exportButton = h(
         "button",
         {
@@ -133,6 +180,7 @@ export function openSettingsModal(): void {
             const backup = store.exportBackup();
             downloadJson(filename, JSON.stringify(backup, null, 2));
             statusBox.textContent = `‘${filename}’ 파일로 내보냈어요. 이 파일에는 진행 상태·지난 운영·설정·사용자 팩이 담겨요.`;
+            renderBackupStatus();
           },
         },
         "백업 내보내기",
@@ -232,6 +280,7 @@ export function openSettingsModal(): void {
         h("div", { class: "settings-grid" }, fontSizeGroup, themeGroup),
         motionRow,
         contrastRow,
+        spacingRow,
         soundRow,
         h(
           "section",
@@ -239,6 +288,7 @@ export function openSettingsModal(): void {
           h("h3", {}, "데이터 관리"),
           h("p", {}, "기록은 서버로 보내지 않고 이 브라우저에만 저장해요. 실제 학생 이름이나 학교 정보는 적지 마세요."),
           h("p", {}, "백업 파일에는 진행 상태·지난 운영·설정·사용자 팩이 담기며, 파일은 이 기기에만 내려받아요."),
+          backupStatusBox,
           h("div", { class: "backup-actions" }, exportButton, importButton, importInput),
           errorBox,
           statusBox,
@@ -249,7 +299,7 @@ export function openSettingsModal(): void {
           { class: "settings-about" },
           h("h3", {}, "안내"),
           h("p", {}, DISCLAIMER),
-          h("p", { class: "settings-version" }, "가상 학급 경영 시뮬레이터 v1.1.0 · 오프라인 PWA · 외부 요청 없음"),
+          h("p", { class: "settings-version" }, "가상 학급 경영 시뮬레이터 v1.2.0 · 오프라인 PWA · 외부 요청 없음"),
         ),
       );
     },

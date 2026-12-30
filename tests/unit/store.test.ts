@@ -161,13 +161,14 @@ describe("스토어", () => {
     const storage = new MemoryStorage();
     const store = createStore(storage);
     store.startNewGame(77, "초록 반");
-    store.updateSettings({ theme: "dark", fontSize: "lg", reducedMotion: true, contrast: "high" });
-    expect(store.getSettings()).toEqual({ fontSize: "lg", theme: "dark", reducedMotion: true, contrast: "high" });
-    expect(loadSettings(storage)).toEqual({ fontSize: "lg", theme: "dark", reducedMotion: true, contrast: "high" });
-    expect(store.getGame()!.settings).toEqual({ fontSize: "lg", theme: "dark", reducedMotion: true, contrast: "high" });
+    store.updateSettings({ theme: "dark", fontSize: "lg", reducedMotion: true, contrast: "high", readableSpacing: true });
+    const expectedSettings = { fontSize: "lg", theme: "dark", reducedMotion: true, contrast: "high", readableSpacing: true };
+    expect(store.getSettings()).toEqual(expectedSettings);
+    expect(loadSettings(storage)).toEqual(expectedSettings);
+    expect(store.getGame()!.settings).toEqual(expectedSettings);
 
     const restored = createStore(storage);
-    expect(restored.getSettings()).toEqual({ fontSize: "lg", theme: "dark", reducedMotion: true, contrast: "high" });
+    expect(restored.getSettings()).toEqual(expectedSettings);
     expect(restored.getGame()!.seed).toBe(77);
     expect(restored.getGame()!.className).toBe("초록 반");
   });

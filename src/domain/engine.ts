@@ -79,6 +79,8 @@ function makeWeekStartSnapshot(state: GameState): GameState {
   snapshot.predicted = "";
   snapshot.predictedDirections = {};
   snapshot.weekBranches = [];
+  // 이번 주에 고른 영향 학생은 주 시작 상태에 남기지 않는다.
+  snapshot.impactPicks = (state.impactPicks ?? []).filter((pick) => pick.week < state.week);
   return snapshot;
 }
 

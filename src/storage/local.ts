@@ -105,6 +105,7 @@ export function sanitizeSettings(raw: unknown): AppSettings {
   if (raw.theme === "light" || raw.theme === "dark") settings.theme = raw.theme;
   if (typeof raw.reducedMotion === "boolean") settings.reducedMotion = raw.reducedMotion;
   if (raw.contrast === "default" || raw.contrast === "high") settings.contrast = raw.contrast;
+  if (typeof raw.readableSpacing === "boolean") settings.readableSpacing = raw.readableSpacing;
   return settings;
 }
 
@@ -211,6 +212,20 @@ export function migrateGameState(raw: unknown, options: MigrateStateOptions = {}
     if (!snapshot) return null;
   }
 
+  const rawStudents = raw.students as unknown[];
+  const impactPicks = Array.isArray(raw.impactPicks)
+    ? raw.impactPicks
+        .filter(
+          (item): item is { week: Week; cardId: string; studentId: string } =>
+            isRecord(item) &&
+            isWeek(item.week) &&
+            typeof item.cardId === "string" &&
+            typeof item.studentId === "string" &&
+            rawStudents.some((student) => isRecord(student) && student.id === item.studentId),
+        )
+        .map((item) => ({ week: item.week, cardId: item.cardId, studentId: item.studentId }))
+        .slice(-8)
+    : [];
   const migrated: GameState = {
     ...(raw as unknown as GameState),
     version: 1 as const,
@@ -219,6 +234,7 @@ export function migrateGameState(raw: unknown, options: MigrateStateOptions = {}
     weekBranches: Array.isArray(raw.weekBranches)
       ? raw.weekBranches.map(normalizeWeekBranch).filter((branch): branch is WeekBranch => branch !== null).slice(-3)
       : [],
+    impactPicks,
     weekStartSnapshot: snapshot,
   };
   return migrated;
@@ -437,6 +453,48 @@ export function validateBackup(raw: unknown): BackupValidation {
       packs,
     },
   };
+}
+
+/** 마지막으로 백업 파일을 내보낸 시각(ISO)을 읽는다. 없거나 손상되면 null. */
+export function loadLastBackupAt(storage: StorageLike | null = defaultStorage()): string | null {
+  const raw = readJson(storage, STORAGE_KEYS.lastBackupAt);
+  if (typeof raw !== "string") return null;
+  return Number.isNaN(new Date(raw).getTime()) ? null : raw;
+}
+
+export function saveLastBackupAt(iso: string, storage: StorageLike | null = defaultStorage()): boolean {
+  if (Number.isNaN(new Date(iso).getTime())) return false;
+  return writeJson(storage, STORAGE_KEYS.lastBackupAt, iso);
+}
+
+/** 수업 관찰 메모(자유 텍스트, 최대 5000자)를 읽는다. 줄바꿈은 유지한다. */
+export function loadLessonNotes(storage: StorageLike | null = defaultStorage()): string {
+  const raw = readJson(storage, STORAGE_KEYS.lessonNotes);
+  if (typeof raw !== "string") return "";
+  return raw.slice(0, 5000);
+}
+
+export function saveLessonNotes(text: string, storage: StorageLike | null = defaultStorage()): boolean {
+  if (typeof text !== "string") return false;
+  const cleaned = text.replace(/\r\n/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").slice(0, 5000);
+  return writeJson(storage, STORAGE_KEYS.lessonNotes, cleaned);
+}
+
+/** 이 앱이 localStorage에 저장한 알려진 키들의 대략적인 용량(UTF-8 바이트). */
+export function measureStorageUsage(storage: StorageLike | null = defaultStorage()): number {
+  if (!storage) return 0;
+  const encoder = new TextEncoder();
+  let total = 0;
+  for (const key of Object.values(STORAGE_KEYS)) {
+    try {
+      const value = storage.getItem(key);
+      if (value === null) continue;
+      total += encoder.encode(key).length + encoder.encode(value).length;
+    } catch {
+      // 접근 불가한 저장소는 0으로 센다.
+    }
+  }
+  return total;
 }
 
 export function clearAllData(storage: StorageLike | null = defaultStorage()): void {

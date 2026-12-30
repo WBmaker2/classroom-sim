@@ -29,6 +29,24 @@ export type AppSettings = {
   theme: "light" | "dark";
   reducedMotion: boolean;
   contrast: "default" | "high";
+  readableSpacing: boolean;
+};
+
+export type ImpactPick = { week: Week; cardId: string; studentId: string };
+
+export type SharedResult = {
+  kind: "classroom-sim-result";
+  version: 1;
+  id: string;
+  seed: number;
+  packId: string;
+  className: string;
+  date: string;
+  metrics: Metrics;
+  initialMetrics: Metrics;
+  tags: string[];
+  history: { week: Week; metrics: Metrics }[];
+  choices: EndingChoice[];
 };
 
 export type PredictedDirection = "up" | "down" | "same";
@@ -207,6 +225,7 @@ export type GameState = {
   lastEvent: PendingEvent | null;
   weekEvents: { cardId: string; optionId: string; deltas: Metrics }[];
   finalReflection: { q: string; a: string }[];
+  impactPicks: ImpactPick[];
   weekStartSnapshot: GameState | null;
   /** 앞줄 4명 + 뒷줄 4명(행 우선). 각 열이 한 모둠이다. */
   seatOrder: string[];
@@ -245,6 +264,27 @@ export type WeeklySummary = {
   events: { cardId: string; title: string; optionLabel: string; deltas: Metrics }[];
   questions: [string, string];
   suggestedTags: string[];
+  /** 결과 화면에서 학생이 고른 '가장 크게 영향을 받은 학생' (선택) */
+  impactPick: EndingImpact | null;
+};
+
+export type EndingImpact = {
+  week: Week;
+  cardId: string;
+  studentId: string;
+  name: string;
+  cardTitle: string;
+};
+
+export type EndingTimelineWeek = {
+  week: Week;
+  theme: string;
+  decision: { cardId: string; cardTitle: string; optionLabel: string } | null;
+  events: { cardId: string; title: string; optionLabel: string }[];
+  endMetrics: Metrics;
+  startMetrics: Metrics;
+  deltas: Metrics;
+  tags: string[];
 };
 
 export type StudentReflection = {
@@ -285,6 +325,10 @@ export type EndingReport = {
   choices: EndingChoice[];
   reflections: WeekReflection[];
   finalReflection: { q: string; a: string }[];
+  /** 4주 타임라인: 주제·월요일 결정·사건 선택·지표 변화·태그 */
+  timeline: EndingTimelineWeek[];
+  /** 결과 화면에서 고른 '가장 크게 영향을 받은 학생' 기록 */
+  impactPicks: EndingImpact[];
   disclaimer: string;
 };
 

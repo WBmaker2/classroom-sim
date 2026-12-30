@@ -167,6 +167,7 @@ export function createInitialState(
     lastEvent: null,
     weekEvents: [],
     finalReflection: [],
+    impactPicks: [],
     weekStartSnapshot: null,
     seatOrder: init.seatOrder,
     groups: init.groups,

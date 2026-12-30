@@ -5,6 +5,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: "light",
   reducedMotion: false,
   contrast: "default",
+  readableSpacing: false,
 };
 
 export const STORAGE_KEYS = {
@@ -12,6 +13,8 @@ export const STORAGE_KEYS = {
   runs: "classroom-sim:v1:runs",
   settings: "classroom-sim:v1:settings",
   packs: "classroom-sim:v1:packs",
+  lastBackupAt: "classroom-sim:v1:last-backup",
+  lessonNotes: "classroom-sim:v1:lesson-notes",
 } as const;
 
 export const MAX_SEED = 999999;

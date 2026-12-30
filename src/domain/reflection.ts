@@ -1,7 +1,7 @@
 // 주간 반성, 최종 결산, "우리 반 이야기", 운영 요약 생성.
 
 import { DISCLAIMER, REFLECTION_TAGS } from "../data/content.ts";
-import { describeChoiceLog, getEventOptionById, getEventCardById } from "./content.ts";
+import { describeChoiceLog, getDecisionCardById, getEventOptionById, getEventCardById } from "./content.ts";
 import { getPackById, getWeekDescriptionForPack, getWeekThemeForPack } from "./packs.ts";
 import {
   METRIC_KEYS,
@@ -13,7 +13,9 @@ import {
 } from "./metrics.ts";
 import type {
   EndingChoice,
+  EndingImpact,
   EndingReport,
+  EndingTimelineWeek,
   GameState,
   MetricKey,
   MetricReading,
@@ -54,6 +56,7 @@ export function buildWeeklySummary(state: GameState): WeeklySummary {
 
   const reactions = (state.lastDecision?.result.reactions ?? []).slice(0, 2).map((reaction) => ({ ...reaction }));
   const questions = pack.weeklyReflectionQuestions[state.week] ?? ["이번 주 선택에서 가장 고민한 점은 무엇이었나요?", "다음 주에 바꿔 보고 싶은 것은 무엇인가요?"];
+  const impactPick = buildImpactPickForWeek(state, state.week);
 
   return {
     week: state.week,
@@ -67,7 +70,74 @@ export function buildWeeklySummary(state: GameState): WeeklySummary {
     events: eventSummaries,
     questions: [questions[0], questions[1]],
     suggestedTags: [...REFLECTION_TAGS],
+    impactPick,
   };
+}
+
+function buildImpactPickForWeek(state: GameState, week: GameState["week"]): EndingImpact | null {
+  if (week !== 1 && week !== 2 && week !== 3 && week !== 4) return null;
+  const picks = (state.impactPicks ?? []).filter((pick) => pick.week === week);
+  const pick = picks[picks.length - 1];
+  if (!pick) return null;
+  const profile = state.profiles.find((item) => item.id === pick.studentId);
+  if (!profile) return null;
+  const card = getDecisionCardById(pick.cardId, state.packId);
+  return {
+    week,
+    cardId: pick.cardId,
+    studentId: pick.studentId,
+    name: profile.name,
+    cardTitle: card?.title ?? "월요일 결정",
+  };
+}
+
+/** 4주 타임라인: 주제·월요일 결정·사건 선택·지표 변화·태그를 주차별로 묶는다. */
+function buildTimeline(
+  state: GameState,
+  choices: readonly EndingChoice[],
+  sortedHistory: EndingReport["history"],
+): EndingTimelineWeek[] {
+  const pack = getPackById(state.packId);
+  const historyByWeek = new Map(sortedHistory.map((item) => [item.week, cloneMetrics(item.metrics)]));
+  const weeks = [1, 2, 3, 4] as const;
+  return weeks.map((week) => {
+    const weekChoices = choices.filter((choice) => choice.week === week);
+    const decisionChoice = weekChoices.find((choice) => choice.day === 1) ?? null;
+    const eventChoices = weekChoices.filter((choice) => choice.day !== 1);
+    const previousWeek = (week - 1) as 1 | 2 | 3 | 4;
+    const startMetrics =
+      week === 1
+        ? cloneMetrics(state.initialMetrics)
+        : historyByWeek.get(previousWeek) ?? cloneMetrics(state.initialMetrics);
+    const endMetrics =
+      historyByWeek.get(week) ?? (week === 4 ? cloneMetrics(state.classMetrics) : cloneMetrics(startMetrics));
+    const tags: string[] = [];
+    for (const choice of weekChoices) {
+      for (const tag of choice.tags) {
+        if (!tags.includes(tag)) tags.push(tag);
+      }
+    }
+    return {
+      week,
+      theme: getWeekThemeForPack(pack, week),
+      decision: decisionChoice
+        ? {
+            cardId: decisionChoice.cardId,
+            cardTitle: decisionChoice.cardTitle,
+            optionLabel: decisionChoice.optionLabel,
+          }
+        : null,
+      events: eventChoices.map((choice) => ({
+        cardId: choice.cardId,
+        title: choice.cardTitle,
+        optionLabel: choice.optionLabel,
+      })),
+      endMetrics,
+      startMetrics,
+      deltas: metricDeltas(startMetrics, endMetrics),
+      tags: tags.slice(0, 4),
+    };
+  });
 }
 
 type ThemeClause = { tags: string[]; clause: string };
@@ -347,6 +417,12 @@ export function buildEnding(state: GameState): EndingReport {
     .map((item) => ({ week: item.week, metrics: cloneMetrics(item.metrics) }))
     .sort((a, b) => a.week - b.week);
   const templateCursor = new Map<string, number>();
+  const timeline = buildTimeline(state, choices, sortedHistory);
+  const impactPicksByWeek = new Map<number, EndingImpact>();
+  for (const pick of state.impactPicks ?? []) {
+    const impact = buildImpactPickForWeek(state, pick.week);
+    if (impact) impactPicksByWeek.set(pick.week, impact);
+  }
 
   return {
     className: state.className,
@@ -366,6 +442,8 @@ export function buildEnding(state: GameState): EndingReport {
       memo: reflection.memo,
     })),
     finalReflection,
+    timeline,
+    impactPicks: [...impactPicksByWeek.values()].sort((a, b) => a.week - b.week),
     disclaimer: DISCLAIMER,
   };
 }

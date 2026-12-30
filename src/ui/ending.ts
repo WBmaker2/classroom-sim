@@ -10,9 +10,11 @@ import {
 } from "../domain/metrics.ts";
 import { buildEnding } from "../domain/reflection.ts";
 import type { EndingReport, MetricKey, Metrics, Week } from "../domain/types.ts";
-import { avatar, tagList } from "./components.ts";
+import { avatar, metricDeltaChip, tagList } from "./components.ts";
 import { h, s } from "./dom.ts";
-import { iconArrowRight, iconPrint } from "./icons.ts";
+import { iconArrowRight, iconPrint, iconShare } from "./icons.ts";
+import { createReadAloudButton } from "./read-aloud.ts";
+import { openResultShareModal } from "./result-share.ts";
 
 export function metricDash(metric: MetricKey): string | null {
   switch (metric) {
@@ -204,6 +206,91 @@ function buildFinalReflectionForm(ending: EndingReport): HTMLElement {
   );
 }
 
+/** 4주 타임라인: 주제·월요일 결정·사건 선택·지표 변화·태그를 주차별로 보여 준다. */
+export function buildTimelineSection(ending: EndingReport): HTMLElement {
+  const items = ending.timeline.map((week) => {
+    const changedKeys = METRIC_KEYS.filter((key) => week.deltas[key] !== 0);
+    return h(
+      "li",
+      { class: "timeline-item" },
+      h(
+        "div",
+        { class: "timeline-marker", "aria-hidden": "true" },
+        h("span", { class: "timeline-week-num" }, String(week.week)),
+        h("span", { class: "timeline-week-word" }, "주차"),
+      ),
+      h(
+        "article",
+        { class: "timeline-card", "aria-labelledby": `timeline-week-${week.week}` },
+        h(
+          "div",
+          { class: "timeline-card-head" },
+          h("p", { class: "eyebrow" }, `${week.week}주차`),
+          h("h3", { id: `timeline-week-${week.week}`, class: "timeline-theme" }, week.theme),
+        ),
+        week.decision
+          ? h(
+              "p",
+              { class: "timeline-decision" },
+              h("span", { class: "timeline-kind" }, "월요일 결정"),
+              h("strong", {}, week.decision.cardTitle),
+              h("span", { class: "timeline-choice" }, week.decision.optionLabel),
+            )
+          : h("p", { class: "muted timeline-no-decision" }, "기록된 월요일 결정이 없어요."),
+        week.events.length > 0
+          ? h(
+              "ul",
+              { class: "timeline-events", "aria-label": `${week.week}주차 사건 선택` },
+              week.events.map((event, index) =>
+                h(
+                  "li",
+                  { class: "timeline-event" },
+                  h("span", { class: "timeline-kind" }, index === 0 ? "화요일 사건" : "목요일 사건"),
+                  h("strong", {}, event.title),
+                  h("span", { class: "timeline-choice" }, event.optionLabel),
+                ),
+              ),
+            )
+          : null,
+        h(
+          "div",
+          { class: "timeline-foot" },
+          h(
+            "p",
+            { class: "timeline-metrics" },
+            METRIC_KEYS.map((key) => `${METRIC_LABEL[key]} ${week.endMetrics[key]}`).join(" · "),
+          ),
+          h(
+            "div",
+            { class: "timeline-deltas" },
+            changedKeys.length > 0
+              ? changedKeys.map((key) => metricDeltaChip(key, week.deltas[key]))
+              : h("span", { class: "muted" }, "이번 주 지표 변화 없음"),
+          ),
+          week.tags.length > 0 ? tagList(week.tags, "tag-list tag-list-tight timeline-tags") : null,
+        ),
+      ),
+    );
+  });
+
+  return h(
+    "section",
+    { class: "panel timeline-panel", "aria-labelledby": "timeline-title" },
+    h(
+      "div",
+      { class: "panel-heading-row" },
+      h(
+        "div",
+        {},
+        h("p", { class: "eyebrow" }, "4주를 한눈에"),
+        h("h2", { id: "timeline-title", class: "section-title" }, "우리 반 타임라인"),
+      ),
+      h("p", { class: "panel-hint" }, "주차별 주제와 월요일 결정, 사건 선택, 지표 변화를 시간 순서대로 이어 놓았어요."),
+    ),
+    h("ol", { class: "timeline-list" }, items),
+  );
+}
+
 export function renderEnding(): HTMLElement {
   const state = store.getGame();
   if (!state) throw new Error("진행 중인 학급이 없습니다.");
@@ -232,6 +319,10 @@ export function renderEnding(): HTMLElement {
   );
 
   const topTags = tagList(ending.topTags, "tag-list ending-tags");
+  const storyReadButton = createReadAloudButton(
+    () => `${ending.className}의 4주 이야기. ${ending.story}`,
+    "이야기 읽어 주기",
+  );
 
   const storyPanel = h(
     "section",
@@ -239,6 +330,7 @@ export function renderEnding(): HTMLElement {
     h("p", { class: "eyebrow" }, "선택 태그로 엮은 4주"),
     h("h2", { id: "story-title", class: "panel-title" }, "우리 반 이야기"),
     h("p", { class: "story-text" }, ending.story),
+    storyReadButton ? h("div", { class: "read-aloud-row" }, storyReadButton) : null,
     topTags,
     h("p", { class: "story-note" }, "정답이나 등급 없이, 우리 반이 실제로 남긴 선택의 결을 이야기로 엮었어요."),
   );
@@ -268,11 +360,17 @@ export function renderEnding(): HTMLElement {
     h("a", { href: "#/print", class: "btn btn-primary btn-lg btn-pulse" }, iconPrint(), h("span", {}, "반성 카드 인쇄")),
     h(
       "button",
+      { type: "button", class: "btn btn-secondary btn-lg", onClick: () => openResultShareModal() },
+      iconShare(),
+      h("span", {}, "결과 공유"),
+    ),
+    h(
+      "button",
       {
         type: "button",
         class: "btn btn-secondary btn-lg",
         onClick: () => {
-          store.startFromRun({ seed: ending.seed, className: ending.className });
+          store.startFromRun({ seed: ending.seed, className: ending.className, packId: state.packId });
           window.location.hash = "#/class";
         },
       },
@@ -302,6 +400,7 @@ export function renderEnding(): HTMLElement {
       ),
       h("section", { class: "ending-metrics", "aria-label": "최종 지표" }, metricTiles),
       h("div", { class: "ending-grid" }, chartPanel, storyPanel),
+      buildTimelineSection(ending),
       h(
         "section",
         { class: "ending-students", "aria-labelledby": "students-title" },

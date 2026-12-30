@@ -141,10 +141,12 @@ function buildSheetTwo(ending: EndingReport, dateText: string, packId: string, t
     { class: "print-weekly" },
     ([1, 2, 3, 4] as Week[]).map((week) => {
       const reflection = ending.reflections.find((item) => item.week === week);
+      const impact = ending.impactPicks.find((item) => item.week === week);
       return h(
         "li",
         { class: "print-weekly-item" },
         h("div", { class: "print-weekly-head" }, h("strong", {}, `${week}주차 · ${getWeekThemeForPack(pack, week)}`), tagList(reflection?.tags ?? [], "tag-list sheet-tags")),
+        impact ? h("p", { class: "print-weekly-impact" }, `가장 크게 영향을 받은 학생: ${impact.name}`) : null,
         worksheet
           ? h("p", { class: `print-weekly-memo${reflection?.memo ? "" : " is-empty"}` }, reflection?.memo || " ")
           : reflection?.memo

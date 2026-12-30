@@ -253,7 +253,7 @@ describe("사용자 팩·백업", () => {
     const storeA = createStore(storageA);
     const custom = customPackFrom("pack-online", "custom-backup-online");
     expect(storeA.saveCustomPack(custom).ok).toBe(true);
-    storeA.updateSettings({ contrast: "high", theme: "dark", fontSize: "lg", reducedMotion: true });
+    storeA.updateSettings({ contrast: "high", theme: "dark", fontSize: "lg", reducedMotion: true, readableSpacing: true });
     storeA.startNewGame(2026, "백업 반");
     const card = getDecisionCardForWeek(1, 0);
     storeA.applyDecision(card.id, "friends", "친구와 앉으면 즐거울 것 같아요", { participation: "up", safety: "down" });
@@ -272,7 +272,7 @@ describe("사용자 팩·백업", () => {
     expect(storeB.getGame()?.className).toBe("백업 반");
     expect(storeB.getGame()?.phase).toBe("decisionResult");
     expect(storeB.getGame()?.predictedDirections).toEqual({ participation: "up", safety: "down" });
-    expect(storeB.getSettings()).toEqual({ fontSize: "lg", theme: "dark", reducedMotion: true, contrast: "high" });
+    expect(storeB.getSettings()).toEqual({ fontSize: "lg", theme: "dark", reducedMotion: true, contrast: "high", readableSpacing: true });
     expect(storeB.getCustomPacks().map((pack) => pack.packId)).toEqual(["custom-backup-online"]);
     expect(loadStoredCustomPacks(storageB)).toHaveLength(1);
 

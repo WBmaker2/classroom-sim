@@ -20,10 +20,11 @@ import {
 } from "../domain/metrics.ts";
 import type { DecisionOption, DecisionResult, EventCard, GameState, MetricKey, PredictedDirection } from "../domain/types.ts";
 import { renderBranchGrid, type BranchColumn } from "./branch-compare.ts";
-import { avatar, tagList } from "./components.ts";
+import { avatar, metricDeltaChip, tagList } from "./components.ts";
 import { h, qs, qsa, type Child } from "./dom.ts";
 import { iconArrowRight } from "./icons.ts";
 import { openConfirmDialog } from "./modal.ts";
+import { createReadAloudButton } from "./read-aloud.ts";
 
 function changeWord(delta: number): string {
   if (delta > 0) return `${delta} 올랐어요`;
@@ -114,34 +115,122 @@ function buildPredictionCompare(state: GameState, result: DecisionResult): HTMLE
   const predicted = state.predictedDirections ?? {};
   const keys = METRIC_KEYS.filter((key) => predicted[key] !== undefined);
   if (keys.length === 0) return null;
+  let hasMismatch = false;
+  const items = keys.map((key: MetricKey) => {
+    const expected = predicted[key]!;
+    const delta = result.deltas[key];
+    const actual = actualDirection(delta);
+    const matched = expected === actual;
+    if (!matched) hasMismatch = true;
+    return h(
+      "li",
+      { class: `prediction-compare-item metric-${key} ${matched ? "is-match" : "is-diff"}` },
+      h("span", { class: "prediction-compare-metric" }, METRIC_LABEL[key]),
+      h("span", { class: "prediction-chip is-expected" }, h("span", { "aria-hidden": "true" }, DIRECTION_ARROW[expected]), ` 예상 ${DIRECTION_LABEL[expected]}`),
+      h(
+        "span",
+        { class: "prediction-chip is-actual" },
+        h("span", { "aria-hidden": "true" }, DIRECTION_ARROW[actual]),
+        ` 실제 ${DIRECTION_LABEL[actual]} (${delta > 0 ? `+${delta}` : delta})`,
+      ),
+      h("span", { class: "prediction-compare-status" }, matched ? "예상과 같았어요" : "예상과 달랐어요"),
+    );
+  });
   return h(
     "section",
     { class: "prediction-compare", "aria-labelledby": "prediction-compare-title" },
     h("h2", { id: "prediction-compare-title", class: "result-subtitle" }, "예상과 실제"),
     h("p", { class: "prediction-compare-note" }, "점수를 매기는 화면이 아니에요. 생각과 실제가 어떻게 달랐는지 살펴보세요."),
-    h(
-      "ul",
-      { class: "prediction-compare-list" },
-      keys.map((key: MetricKey) => {
-        const expected = predicted[key]!;
-        const delta = result.deltas[key];
-        const actual = actualDirection(delta);
-        const matched = expected === actual;
-        return h(
-          "li",
-          { class: `prediction-compare-item metric-${key} ${matched ? "is-match" : "is-diff"}` },
-          h("span", { class: "prediction-compare-metric" }, METRIC_LABEL[key]),
-          h("span", { class: "prediction-chip is-expected" }, h("span", { "aria-hidden": "true" }, DIRECTION_ARROW[expected]), ` 예상 ${DIRECTION_LABEL[expected]}`),
-          h(
-            "span",
-            { class: "prediction-chip is-actual" },
-            h("span", { "aria-hidden": "true" }, DIRECTION_ARROW[actual]),
-            ` 실제 ${DIRECTION_LABEL[actual]} (${delta > 0 ? `+${delta}` : delta})`,
-          ),
-          h("span", { class: "prediction-compare-status" }, matched ? "예상과 같았어요" : "예상과 달랐어요"),
-        );
-      }),
-    ),
+    h("ul", { class: "prediction-compare-list" }, items),
+    hasMismatch
+      ? h(
+          "p",
+          { class: "mismatch-followup" },
+          h("strong", {}, "예상과 실제가 달랐어요."),
+          " 왜 그렇게 예상했는지, 실제로는 무엇이 달랐는지 생각해 보세요.",
+        )
+      : null,
+  );
+}
+
+/** 결과 화면에서 '가장 크게 영향을 받은 학생'을 고르고 그 학생의 변화를 살펴본다. */
+function buildImpactPicker(state: GameState, result: DecisionResult): HTMLElement {
+  const pickedId = (state.impactPicks ?? []).find((pick) => pick.week === state.week)?.studentId ?? null;
+  const detail = h("div", { class: "impact-detail", "aria-live": "polite" });
+  const buttons = new Map<string, HTMLButtonElement>();
+
+  const renderDetail = (studentId: string): void => {
+    const profile = state.profiles.find((item) => item.id === studentId);
+    if (!profile) return;
+    const change = result.studentChanges.find((item) => item.studentId === studentId);
+    const reaction = result.reactions.find((item) => item.studentId === studentId);
+    const changed = change ? METRIC_KEYS.filter((key) => change.deltas[key] !== 0) : [];
+    detail.replaceChildren(
+      h(
+        "div",
+        { class: "impact-detail-head" },
+        avatar(profile.name),
+        h("div", {}, h("strong", {}, profile.name), h("span", { class: "muted" }, "이번 선택 이후의 변화")),
+      ),
+      h(
+        "div",
+        { class: "impact-detail-changes" },
+        changed.length > 0
+          ? changed.map((key) => h("span", { class: "impact-change" }, metricDeltaChip(key, change!.deltas[key]), h("span", {}, METRIC_LABEL[key])))
+          : h("span", { class: "muted" }, "이 학생의 지표는 크게 변하지 않았어요."),
+      ),
+      ...(reaction ? [h("p", { class: "impact-detail-quote" }, `“${reaction.text}”`)] : []),
+    );
+  };
+
+  const pick = (studentId: string): void => {
+    store.pickImpactStudent(studentId);
+    for (const [id, button] of buttons) {
+      const active = id === studentId;
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+      button.classList.toggle("is-selected", active);
+    }
+    renderDetail(studentId);
+  };
+
+  const orderedProfiles = state.seatOrder
+    .map((id) => state.profiles.find((profile) => profile.id === id))
+    .filter((profile): profile is NonNullable<typeof profile> => Boolean(profile));
+
+  const chips = orderedProfiles.map((profile) => {
+    const button = h(
+      "button",
+      {
+        type: "button",
+        class: "impact-chip",
+        "aria-pressed": "false",
+        onClick: () => pick(profile.id),
+      },
+      avatar(profile.name),
+      h("span", {}, profile.name),
+    ) as HTMLButtonElement;
+    buttons.set(profile.id, button);
+    return button;
+  });
+
+  if (pickedId) {
+    const activeButton = buttons.get(pickedId);
+    if (activeButton) {
+      activeButton.setAttribute("aria-pressed", "true");
+      activeButton.classList.add("is-selected");
+    }
+    renderDetail(pickedId);
+  } else {
+    detail.appendChild(h("p", { class: "muted impact-detail-empty" }, "학생을 한 명 고르면 그 학생의 지표 변화와 반응을 여기에 보여 줘요."));
+  }
+
+  return h(
+    "section",
+    { class: "impact-picker", "aria-labelledby": "impact-picker-title" },
+    h("h2", { id: "impact-picker-title", class: "result-subtitle" }, "이 선택으로 가장 크게 영향을 받은 학생은?"),
+    h("p", { class: "prediction-compare-note" }, "한 명을 골라 그 학생에게 어떤 변화가 있었는지 살펴보세요. (선택)"),
+    h("div", { class: "impact-grid", role: "group", "aria-label": "영향을 받은 학생 고르기" }, chips),
+    detail,
   );
 }
 
@@ -163,7 +252,7 @@ function buildDecisionBranchCompare(state: GameState, result: DecisionResult, cu
   );
 }
 
-function buildResultBody(result: DecisionResult, options: { prediction?: string; extra?: Child }): HTMLElement {
+function buildResultBody(result: DecisionResult, options: { prediction?: string; extra?: Child; bottom?: Child }): HTMLElement {
   const hasPrediction = Boolean(options.prediction && options.prediction.trim().length > 0);
   return h(
     "div",
@@ -180,6 +269,7 @@ function buildResultBody(result: DecisionResult, options: { prediction?: string;
     options.extra,
     buildMetricsSection(result),
     h("div", { class: "result-columns" }, buildReactionsSection(result), buildReasonsSection(result)),
+    options.bottom,
   );
 }
 
@@ -244,6 +334,7 @@ function renderDecisionResult(state: GameState): HTMLElement {
         buildResultBody(result, {
           prediction: state.predicted,
           extra: [buildPredictionCompare(state, result), buildDecisionBranchCompare(state, result, option.label)],
+          bottom: buildImpactPicker(state, result),
         }),
         card.reflectionPrompt
           ? h(
@@ -414,6 +505,13 @@ function renderEventCard(state: GameState): HTMLElement {
           h("p", { class: "eyebrow" }, `${state.week}주차 · ${dayLabel} · ${categoryLabel} · 사건`),
           h("h1", { id: "event-title", class: "page-title decision-title" }, event.title),
           h("p", { class: "decision-situation" }, resolved.situation),
+          (() => {
+            const readButton = createReadAloudButton(
+              () => `${event.title}. ${resolved.situation} ${resolved.options.map((option, index) => `${index + 1}번, ${option.label}. ${option.detail}`).join(" ")}`,
+              "사건 읽어 주기",
+            );
+            return readButton ? h("div", { class: "read-aloud-row" }, readButton) : null;
+          })(),
         ),
         body,
       ),
