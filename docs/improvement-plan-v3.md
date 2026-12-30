@@ -148,5 +148,5 @@ type SharedResult = {
 
 - **완료**: Task 1~6의 코드·테스트·문서 구현. 단위 테스트 121개(15개 파일), 콘텐츠 검증(팩 5종), 밸런스 검증(선택지 80개), 타입 검사·빌드 통과. 초기 전송 gzip 약 142KB(150KB 이하), QR 생성(`qrcode`)·QR 해석(`jsqr`)은 지연 로딩.
 - **ego-browser 확인**: 팩 편집 폼(실시간 미리보기·밸런스·JSON 동기화·긴 템플릿 저장·390px), 프로젝터 모드(상태 공유·Esc·390px), 관찰 메모(자동 저장·JSON 내려받기·새로고침 유지), 결과 공유(QR·토큰·JSON/QR 내려받기), 교실 비교(QR 이미지 해석·JSON 다중 불러오기·중복 제거·시드 필터·오류 표시·비우기·390px), 타임라인·영향 학생·인쇄 PDF 2장, 고대비/읽기 간격 설정, 백업 상태, axe-core 주요 화면·모달·프로젝터 통과.
-- **배포**: GitHub Pages https://wbmaker2.github.io/classroom-sim/ 및 GitHub Actions `check`·`deploy` 워크플로 구성.
+- **배포**: GitHub Pages https://wbmaker2.github.io/classroom-sim/ 에 배포했고, GitHub Actions `check`(단위 121개·Playwright E2E 17개·axe)와 `deploy` 워크플로가 모두 통과했습니다.
 - **사람이 하거나 보류**: 실제 학급 파일럿·교사 검수(`docs/pilot-study.md`), VoiceOver/NVDA·실기기·실물 프린터 점검(`docs/qa-checklist.md`), 영어 완역, 관계 변화 시뮬레이션, HWPX 네이티브 생성, 추가 내장 팩·2주 과정.

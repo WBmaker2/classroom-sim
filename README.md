@@ -77,6 +77,7 @@ E2E·접근성 명세는 `tests/e2e/classroom-sim.spec.ts`에 있습니다. Play
 ## 배포 (GitHub Pages)
 
 - 배포 주소: **https://wbmaker2.github.io/classroom-sim/**
+- GitHub Actions `check`(콘텐츠·밸런스 검증, 단위 테스트 121개, 빌드, Playwright E2E 17개·axe)와 `deploy` 워크플로가 통과했습니다.
 - `.github/workflows/deploy.yml`이 `main` 브랜치 푸시(또는 수동 실행) 때 `npm run check`를 돌리고 GitHub Pages용으로 `VITE_BASE=/<저장소이름>/`을 붙여 빌드한 뒤 배포합니다. 사용자/조직 페이지 저장소(`<계정>.github.io`)는 자동으로 루트(`/`)로 빌드합니다.
 
 ```bash
