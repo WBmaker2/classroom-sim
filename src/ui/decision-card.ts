@@ -1,20 +1,78 @@
 // 월요일 의사결정 카드 화면: 큰 라디오 카드, 선택 전 예상 메모, Enter 제출.
 
 import { store } from "../app/store.ts";
-import { CARD_CATEGORY_LABELS, WEEK_THEMES } from "../data/content.ts";
+import { CARD_CATEGORY_LABELS } from "../data/content.ts";
 import { getDecisionCardForWeek } from "../domain/content.ts";
+import { METRIC_KEYS, METRIC_LABEL } from "../domain/metrics.ts";
+import { getPackById, getWeekThemeForPack } from "../domain/packs.ts";
+import type { PredictedDirection, PredictionMap } from "../domain/types.ts";
 import { tagList } from "./components.ts";
 import { h, qs, qsa } from "./dom.ts";
 import { iconArrowLeft, iconArrowRight } from "./icons.ts";
 
+const DIRECTION_OPTIONS: { value: PredictedDirection; label: string; arrow: string }[] = [
+  { value: "up", label: "오름", arrow: "↑" },
+  { value: "same", label: "그대로", arrow: "→" },
+  { value: "down", label: "내림", arrow: "↓" },
+];
+
 export function renderDecision(): HTMLElement {
   const game = store.getGame();
   if (!game) throw new Error("진행 중인 학급이 없습니다.");
-  const card = getDecisionCardForWeek(game.week, 0);
+  const card = getDecisionCardForWeek(game.week, 0, game.packId);
+  const theme = getWeekThemeForPack(getPackById(game.packId), game.week);
   const categoryLabel = CARD_CATEGORY_LABELS[card.category] ?? card.category;
 
   const errorBox = h("p", { class: "form-error", role: "alert", hidden: true });
   const predictionCount = h("span", { class: "char-count", "aria-hidden": "true" }, `${game.predicted.length}/60`);
+
+  // 지표별 예상(선택): 버튼을 다시 누르면 선택이 풀린다.
+  const predictions: PredictionMap = { ...(game.predictedDirections ?? {}) };
+  const directionButtons = new Map<string, Map<PredictedDirection, HTMLButtonElement>>();
+  const syncDirectionButtons = (metric: string): void => {
+    const metricButtons = directionButtons.get(metric);
+    if (!metricButtons) return;
+    for (const [direction, button] of metricButtons) {
+      const active = predictions[metric as keyof PredictionMap] === direction;
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+      button.classList.toggle("is-selected", active);
+    }
+  };
+  const directionGrid = h(
+    "div",
+    { class: "direction-grid" },
+    METRIC_KEYS.map((metric) => {
+      const metricButtons = new Map<PredictedDirection, HTMLButtonElement>();
+      directionButtons.set(metric, metricButtons);
+      const buttons = DIRECTION_OPTIONS.map((option) => {
+        const button = h(
+          "button",
+          {
+            type: "button",
+            class: `direction-toggle metric-${metric}`,
+            "aria-pressed": "false",
+            "aria-label": `${METRIC_LABEL[metric]} 예상: ${option.label}`,
+            onClick: () => {
+              if (predictions[metric] === option.value) delete predictions[metric];
+              else predictions[metric] = option.value;
+              syncDirectionButtons(metric);
+            },
+          },
+          h("span", { class: "direction-arrow", "aria-hidden": "true" }, option.arrow),
+          h("span", { class: "direction-label" }, option.label),
+        ) as HTMLButtonElement;
+        metricButtons.set(option.value, button);
+        return button;
+      });
+      syncDirectionButtons(metric);
+      return h(
+        "div",
+        { class: "direction-row" },
+        h("span", { class: "direction-metric metric-name" }, h("span", { class: `metric-dot metric-${metric}`, "aria-hidden": "true" }), METRIC_LABEL[metric]),
+        h("div", { class: "direction-buttons", role: "group", "aria-label": `${METRIC_LABEL[metric]} 예상 방향` }, buttons),
+      );
+    }),
+  );
 
   const optionCards = card.options.map((option, index) =>
     h(
@@ -57,6 +115,13 @@ export function renderDecision(): HTMLElement {
       h("div", { class: "option-list" }, optionCards),
     ),
     errorBox,
+    h(
+      "fieldset",
+      { class: "direction-field" },
+      h("legend", { class: "field-label" }, "지표별 예상 ", h("span", { class: "optional" }, "(선택)")),
+      h("p", { class: "field-help" }, "각 지표가 오를지 내릴지 골라 보세요. 고른 버튼을 다시 누르면 선택이 풀려요. 적지 않아도 괜찮아요."),
+      directionGrid,
+    ),
     h(
       "div",
       { class: "prediction-field" },
@@ -134,7 +199,7 @@ export function renderDecision(): HTMLElement {
       radios[0]?.focus();
       return;
     }
-    store.applyDecision(card.id, checked.value, predictionInput.value);
+    store.applyDecision(card.id, checked.value, predictionInput.value, predictions);
     window.location.hash = "#/result";
   });
 
@@ -156,7 +221,7 @@ export function renderDecision(): HTMLElement {
         h(
           "header",
           { class: "decision-head" },
-          h("p", { class: "eyebrow" }, `${game.week}주차 · 월요일 · ${categoryLabel} · ${WEEK_THEMES[game.week]}`),
+          h("p", { class: "eyebrow" }, `${game.week}주차 · 월요일 · ${categoryLabel} · ${theme}`),
           h("h1", { id: "decision-title", class: "page-title decision-title" }, card.title),
           h("p", { class: "decision-situation" }, card.situation),
         ),

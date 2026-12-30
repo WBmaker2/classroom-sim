@@ -1,11 +1,22 @@
-// 홈 화면: 새 학급 시작, 이어서 하기, 지난 운영, 수업 가이드·설정.
+// 홈 화면: 새 학급 시작(팩 선택), 이어서 하기, 수업 운영 모드, 지난 운영·비교 보드, 수업 가이드·설정.
 
 import { store } from "../app/store.ts";
 import { METRIC_KEYS, METRIC_LABEL } from "../domain/metrics.ts";
+import {
+  packDifficultyLabel,
+  packKindLabel,
+  getAllPacks,
+  getPackById,
+  getWeekThemeForPack,
+  isCustomPack,
+} from "../domain/packs.ts";
+import { parseShareParams } from "../domain/share.ts";
 import type { GameState } from "../domain/types.ts";
 import { h } from "./dom.ts";
-import { iconArrowRight, iconRefresh, threadWeave } from "./icons.ts";
+import { openGuideModal } from "./guide.ts";
+import { iconArrowRight, iconBook, iconClock, iconPrint, iconRefresh, iconUsers, threadWeave } from "./icons.ts";
 import { openConfirmDialog } from "./modal.ts";
+import { openPackEditor } from "./pack-editor.ts";
 import { renderRunsSection } from "./records.ts";
 
 function continueTarget(game: GameState): { href: string; label: string; where: string } {
@@ -26,6 +37,11 @@ function continueTarget(game: GameState): { href: string; label: string; where: 
 export function renderHome(): HTMLElement {
   const active = store.getGame();
   const target = active ? continueTarget(active) : null;
+  const share = parseShareParams(typeof location !== "undefined" ? location.hash : "");
+  const packs = getAllPacks();
+  const initialPackId = share.packId && packs.some((pack) => pack.packId === share.packId) ? share.packId : "core";
+  const initialSeed = share.seed ?? 4821;
+  const initialName = share.name ?? "우리 반";
 
   const aliasInput = h("input", {
     id: "class-name",
@@ -33,7 +49,7 @@ export function renderHome(): HTMLElement {
     type: "text",
     class: "text-input",
     maxlength: "12",
-    value: "우리 반",
+    value: initialName,
     autocomplete: "off",
     spellcheck: "false",
     placeholder: "우리 반",
@@ -49,9 +65,53 @@ export function renderHome(): HTMLElement {
     max: "999999",
     step: "1",
     inputmode: "numeric",
-    value: "4821",
+    value: String(initialSeed),
     "aria-describedby": "seed-help",
   }) as HTMLInputElement;
+
+  const packSelect = h(
+    "select",
+    { id: "pack-id", name: "packId", class: "text-input select-input", "aria-describedby": "pack-help" },
+    h(
+      "optgroup",
+      { label: "기본 · 확장 시나리오" },
+      packs.filter((pack) => !isCustomPack(pack)).map((pack) => h("option", { value: pack.packId, selected: pack.packId === initialPackId }, `${pack.title} · ${packDifficultyLabel(pack)}`)),
+    ),
+    packs.some((pack) => isCustomPack(pack))
+      ? h(
+          "optgroup",
+          { label: "이 기기의 사용자 팩" },
+          packs.filter((pack) => isCustomPack(pack)).map((pack) => h("option", { value: pack.packId, selected: pack.packId === initialPackId }, `${pack.title} · ${packDifficultyLabel(pack)}`)),
+        )
+      : null,
+  ) as HTMLSelectElement;
+  packSelect.value = initialPackId;
+
+  const packPreview = h("div", { class: "pack-preview", "aria-live": "polite" });
+  const syncPackPreview = (): void => {
+    const pack = getPackById(packSelect.value);
+    packPreview.replaceChildren(
+      h(
+        "div",
+        { class: "pack-preview-head" },
+        h("strong", { class: "pack-preview-title" }, pack.title),
+        h("span", { class: "tag tag-accent" }, packKindLabel(pack)),
+        h("span", { class: "tag" }, packDifficultyLabel(pack)),
+        isCustomPack(pack) ? h("span", { class: "tag" }, "사용자 팩") : null,
+      ),
+      h("p", { class: "pack-preview-desc" }, pack.description ?? "우리 반의 4주 이야기를 채워요."),
+      h(
+        "ol",
+        { class: "pack-preview-weeks", "aria-label": "주차 주제" },
+        ([1, 2, 3, 4] as const).map((week) => h("li", {}, h("span", {}, `${week}주차`), getWeekThemeForPack(pack, week))),
+      ),
+    );
+  };
+  packSelect.addEventListener("change", () => {
+    syncPackPreview();
+    formError.hidden = true;
+  });
+  syncPackPreview();
 
   const formError = h("p", { class: "form-error", role: "alert", hidden: true });
   const randomButton = h(
@@ -102,14 +162,14 @@ export function renderHome(): HTMLElement {
           });
           if (!confirmed) return;
         }
-        store.startNewGame(seed, aliasInput.value);
+        store.startNewGame(seed, aliasInput.value, packSelect.value);
         window.location.hash = "#/class";
       },
     },
     h(
       "div",
       { class: "start-card-head" },
-      h("p", { class: "eyebrow" }, "새 학급 만들기"),
+      h("p", { class: "eyebrow" }, share.seed !== undefined ? "공유된 학급으로 시작하기" : "새 학급 만들기"),
       h("h2", { class: "start-card-title" }, "오늘부터 4주, 우리 반을 맡아 주세요"),
     ),
     active && target
@@ -121,14 +181,9 @@ export function renderHome(): HTMLElement {
             { class: "continue-copy" },
             h("span", { class: "eyebrow" }, "진행 중인 학급"),
             h("strong", {}, active.className),
-            h("span", { class: "continue-where" }, `${target.where} · 시드 ${active.seed}`),
+            h("span", { class: "continue-where" }, `${getPackById(active.packId).title} · ${target.where} · 시드 ${active.seed}`),
           ),
-          h(
-            "a",
-            { class: "btn btn-primary btn-pulse", href: target.href },
-            h("span", {}, target.label),
-            iconArrowRight(),
-          ),
+          h("a", { class: "btn btn-primary btn-pulse", href: target.href }, h("span", {}, target.label), iconArrowRight()),
         )
       : null,
     h(
@@ -145,13 +200,26 @@ export function renderHome(): HTMLElement {
       h("div", { class: "seed-row" }, seedInput, randomButton),
       h("p", { id: "seed-help", class: "field-help" }, "같은 시드면 같은 학생과 사건 순서로 시작해요. 친구와 같은 시드로 비교해 보세요."),
     ),
+    h(
+      "div",
+      { class: "field" },
+      h(
+        "div",
+        { class: "field-label-row" },
+        h("label", { for: "pack-id", class: "field-label" }, "시나리오 팩"),
+        h(
+          "button",
+          { type: "button", class: "link-button", onClick: () => openPackEditor() },
+          "교사용 팩 편집",
+        ),
+      ),
+      packSelect,
+      h("p", { id: "pack-help", class: "field-help" }, "기본 4주 팩이나 주제별 미니 팩을 골라요. 직접 만든 팩은 이 기기에만 저장돼요."),
+      packPreview,
+    ),
     formError,
     startButton,
-    h(
-      "p",
-      { class: "start-note" },
-      "가상의 학생 8명이 등장하며, 실제 학생 정보는 받지 않아요. 선택과 메모는 이 브라우저에만 저장됩니다.",
-    ),
+    h("p", { class: "start-note" }, "가상의 학생 8명이 등장하며, 실제 학생 정보는 받지 않아요. 선택과 메모는 이 브라우저에만 저장됩니다."),
   );
 
   const hero = h(
@@ -179,7 +247,7 @@ export function renderHome(): HTMLElement {
         "ul",
         { class: "hero-facts" },
         h("li", {}, "가상 학생 8명"),
-        h("li", {}, "결정 16장 · 사건 8장"),
+        h("li", {}, "기본 팩 + 시나리오 팩 4종"),
         h("li", {}, "서버 없음 · 기록은 기기에만"),
       ),
       h("p", { class: "hero-badge" }, h("span", { class: "hero-badge-dot", "aria-hidden": "true" }), "가상의 학생 8명 · 실제 학생 정보 없음 · 정답이나 단일 점수 없음"),
@@ -195,9 +263,9 @@ export function renderHome(): HTMLElement {
       "ol",
       { class: "rhythm-list" },
       [
-        { step: "월요일", title: "의사결정 카드", detail: "상황을 읽고 예상 한 줄을 적은 뒤 하나를 골라요." },
+        { step: "월요일", title: "의사결정 카드", detail: "상황을 읽고 지표별 예상과 한 줄 메모를 남긴 뒤 하나를 골라요." },
         { step: "화~목요일", title: "사건 카드 2장", detail: "그 주의 선택에 따라 장면과 결과가 조금씩 달라져요." },
-        { step: "금요일", title: "주간 반성", detail: "지표 변화와 학생 반응을 보고 성찰을 남겨요." },
+        { step: "금요일", title: "주간 반성", detail: "지표 변화와 학생 반응을 보고, 다시 한 선택과도 비교해요." },
       ].map((item, index) =>
         h(
           "li",
@@ -209,5 +277,34 @@ export function renderHome(): HTMLElement {
     ),
   );
 
-  return h("main", { id: "main", class: "page home", tabindex: "-1" }, hero, rhythm, renderRunsSection());
+  const lessonCta = h(
+    "section",
+    { class: "lesson-cta wrap", "aria-labelledby": "lesson-cta-title" },
+    h(
+      "div",
+      { class: "lesson-cta-card" },
+      h(
+        "div",
+        { class: "lesson-cta-copy" },
+        h("p", { class: "eyebrow" }, "교사용 수업 도구"),
+        h("h2", { id: "lesson-cta-title", class: "section-title" }, "40분 수업을 바로 운영해 보세요"),
+        h("p", { class: "lesson-cta-desc" }, "40분 타이머, 토론 질문 카드 6장, 모둠 역할 카드 인쇄, 같은 시드로 시작하는 QR 코드를 한곳에 모았어요."),
+        h(
+          "ul",
+          { class: "lesson-cta-points" },
+          h("li", {}, iconClock(), "40분 타이머와 5단계 안내"),
+          h("li", {}, iconUsers(), "모둠 역할 카드 4종"),
+          h("li", {}, iconPrint(), "토론 질문 카드 6장 인쇄"),
+        ),
+      ),
+      h(
+        "div",
+        { class: "lesson-cta-actions" },
+        h("a", { href: "#/lesson", class: "btn btn-primary btn-lg btn-pulse" }, h("span", {}, "수업 운영 모드 열기"), iconArrowRight()),
+        h("button", { type: "button", class: "btn btn-ghost", onClick: () => openGuideModal() }, iconBook(), h("span", {}, "수업 가이드 보기")),
+      ),
+    ),
+  );
+
+  return h("main", { id: "main", class: "page home", tabindex: "-1" }, hero, rhythm, lessonCta, renderRunsSection());
 }

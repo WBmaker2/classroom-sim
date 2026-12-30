@@ -1,7 +1,7 @@
 {
   "name": "classroom-sim",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "가상 학급 경영 시뮬레이터 — 4주 동안 가상 학급을 운영하며 참여·안전·공정·책임의 변화를 돌아보는 오프라인 PWA",
   "engines": {
@@ -14,16 +14,23 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "validate:content": "node scripts/validate-content.mjs",
-    "check": "npm run validate:content && npm test && npm run build",
+    "validate:balance": "node scripts/validate-balance.mjs",
+    "check": "npm run validate:content && npm run validate:balance && npm test && npm run build",
     "test:e2e": "playwright test",
     "icons": "node scripts/generate-icons.mjs"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.1",
+    "@types/qrcode": "^1.5.6",
+    "axe-core": "^4.14.1",
     "sharp": "^0.35.6",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
   }
 }

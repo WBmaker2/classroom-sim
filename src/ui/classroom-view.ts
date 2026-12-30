@@ -1,8 +1,9 @@
 // 교실 배치도(SVG)·모둠 범례·학생 목록·학생 카드·이번 주 안내.
 
 import { store } from "../app/store.ts";
-import { CARD_CATEGORY_LABELS, WEEK_DESCRIPTIONS, WEEK_THEMES } from "../data/content.ts";
+import { CARD_CATEGORY_LABELS } from "../data/content.ts";
 import { getDecisionCardForWeek, getDayLabel } from "../domain/content.ts";
+import { getPackById, getWeekDescriptionForPack, getWeekThemeForPack } from "../domain/packs.ts";
 import {
   METRIC_KEYS,
   METRIC_LABEL,
@@ -102,28 +103,32 @@ function buildStudentCardContent(game: GameState, profile: StudentProfile, stude
   );
 }
 
-function buildClassroomSvg(
+function buildClassroomBoard(
   game: GameState,
   onSelect: (studentId: string) => void,
-): { svg: SVGSVGElement; deskGroups: Map<string, SVGGElement> } {
+): { svg: SVGSVGElement; overlay: HTMLElement; deskGroups: Map<string, SVGGElement>; deskHits: Map<string, HTMLButtonElement> } {
   const profilesById = new Map(game.profiles.map((profile) => [profile.id, profile]));
   const deskGroups = new Map<string, SVGGElement>();
-  const board = s(
-    "svg",
-    {
-      class: "classroom-svg",
-      viewBox: "0 0 860 470",
-      role: "group",
-      "aria-label": `${game.className} 교실 배치도. 책상을 누르거나 키보드로 선택하면 학생 카드가 열립니다.`,
-    },
-  );
+  const deskHits = new Map<string, HTMLButtonElement>();
+  // SVG는 시각 표현을 담당하고, 실제 키보드·스크린리더 조작은 그 위에 겹친 투명 버튼들이 담당한다.
+  const board = s("svg", {
+    class: "classroom-svg",
+    viewBox: "0 0 860 470",
+    "aria-hidden": "true",
+    focusable: "false",
+  });
+  const overlay = h("div", {
+    class: "desk-overlay",
+    role: "group",
+    "aria-label": `${game.className} 교실 배치도. 책상을 누르면 학생 카드가 열립니다.`,
+  });
 
   board.appendChild(s("rect", { x: "0", y: "0", width: "860", height: "470", rx: "34", class: "board-floor" }));
 
   // 칠판
   board.appendChild(s("rect", { x: "36", y: "24", width: "788", height: "78", rx: "20", class: "board-chalkboard" }));
   board.appendChild(s("text", { x: "62", y: "61", class: "board-chalk-title" }, game.className));
-  board.appendChild(s("text", { x: "62", y: "85", class: "board-chalk-sub" }, `${game.week}주차 · ${WEEK_THEMES[game.week]}`));
+  board.appendChild(s("text", { x: "62", y: "85", class: "board-chalk-sub" }, `${game.week}주차 · ${getWeekThemeForPack(getPackById(game.packId), game.week)}`));
   board.appendChild(s("text", { x: "800", y: "66", class: "board-chalk-meta", "text-anchor": "end" }, `${getDayLabel(1)}`));
 
   for (let col = 0; col < GROUP_COUNT; col += 1) {
@@ -139,21 +144,7 @@ function buildClassroomSvg(
       const deskY = row === 0 ? 164 : 300;
       const deskGroup = s(
         "g",
-        {
-          class: "desk",
-          role: "button",
-          tabindex: "0",
-          "data-student-id": studentId,
-          "aria-label": `${profile.name}, ${groupLabel(game.groups[studentId] ?? col)}, 관심사 ${profile.interests.join(", ")}. 학생 카드 열기`,
-          "aria-pressed": "false",
-          onClick: () => onSelect(studentId),
-          onKeydown: (event: KeyboardEvent) => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              onSelect(studentId);
-            }
-          },
-        },
+        { class: "desk", "data-student-id": studentId },
         s("rect", { x: deskX, y: deskY, width: "140", height: "108", rx: "20", class: "desk-body" }),
         s("rect", { x: deskX + 16, y: deskY + 14, width: "30", height: "6", rx: "3", class: `desk-group-bar group-bar-${game.groups[studentId] ?? col}` }),
         s("circle", { cx: deskX + 38, cy: deskY + 58, r: "21", class: `desk-avatar group-fill-${game.groups[studentId] ?? col}` }),
@@ -164,9 +155,19 @@ function buildClassroomSvg(
       );
       deskGroups.set(studentId, deskGroup as SVGGElement);
       board.appendChild(deskGroup);
+
+      const hit = h("button", {
+        type: "button",
+        class: `desk-hit col-${col} row-${row}`,
+        "aria-pressed": "false",
+        "aria-label": `${profile.name}, ${groupLabel(game.groups[studentId] ?? col)}, ${row === 0 ? "앞줄" : "뒷줄"}, 관심사 ${profile.interests.join(", ")}. 학생 카드 열기`,
+        onClick: () => onSelect(studentId),
+      }) as HTMLButtonElement;
+      deskHits.set(studentId, hit);
+      overlay.appendChild(hit);
     }
   }
-  return { svg: board as SVGSVGElement, deskGroups };
+  return { svg: board as SVGSVGElement, overlay, deskGroups, deskHits };
 }
 
 /** 좁은 화면에서는 같은 배치 정보를 모둠별 세로 목록으로 재배치한다. */
@@ -219,7 +220,9 @@ function buildMobileBoard(
 export function renderClassroom(): HTMLElement {
   const game = store.getGame();
   if (!game) throw new Error("진행 중인 학급이 없습니다.");
-  const card = getDecisionCardForWeek(game.week, 0);
+  const pack = getPackById(game.packId);
+  const theme = getWeekThemeForPack(pack, game.week);
+  const card = getDecisionCardForWeek(game.week, 0, game.packId);
   const startMetrics = game.weekStartSnapshot?.classMetrics ?? game.classMetrics;
   const metricDeltasNow = metricDeltas(startMetrics, game.classMetrics);
 
@@ -236,6 +239,7 @@ export function renderClassroom(): HTMLElement {
   );
   const listButtons = new Map<string, HTMLButtonElement>();
   const deskGroups = new Map<string, SVGGElement>();
+  const deskHits = new Map<string, HTMLButtonElement>();
   let mobileBoardButtons = new Map<string, HTMLButtonElement>();
 
   const selectStudent = (studentId: string): void => {
@@ -245,9 +249,8 @@ export function renderClassroom(): HTMLElement {
 
     for (const [id, group] of deskGroups) {
       group.classList.toggle("is-selected", id === studentId);
-      group.setAttribute("aria-pressed", id === studentId ? "true" : "false");
     }
-    for (const buttons of [listButtons, mobileBoardButtons]) {
+    for (const buttons of [deskHits, listButtons, mobileBoardButtons]) {
       for (const [id, button] of buttons) {
         const active = id === studentId;
         button.classList.toggle("is-selected", active);
@@ -257,9 +260,11 @@ export function renderClassroom(): HTMLElement {
     cardRegion.replaceChildren(buildStudentCardContent(game, profile, student));
   };
 
-  const boardBuilt = buildClassroomSvg(game, selectStudent);
+  const boardBuilt = buildClassroomBoard(game, selectStudent);
   const svgElement = boardBuilt.svg;
+  const overlayElement = boardBuilt.overlay;
   for (const [id, group] of boardBuilt.deskGroups) deskGroups.set(id, group);
+  for (const [id, hit] of boardBuilt.deskHits) deskHits.set(id, hit);
   const mobileBuilt = buildMobileBoard(game, selectStudent);
   mobileBoardButtons = mobileBuilt.buttons;
 
@@ -346,7 +351,7 @@ export function renderClassroom(): HTMLElement {
         "li",
         { class: `week-step is-${state}`, "aria-current": week === game.week ? "step" : undefined },
         h("span", { class: "week-step-num" }, `${week}주차`),
-        h("span", { class: "week-step-title" }, WEEK_THEMES[week as 1 | 2 | 3 | 4]),
+        h("span", { class: "week-step-title" }, getWeekThemeForPack(pack, week as 1 | 2 | 3 | 4)),
         h("span", { class: "week-step-state" }, state === "done" ? "지나감" : state === "current" ? "이번 주" : "앞으로"),
       );
     }),
@@ -358,9 +363,9 @@ export function renderClassroom(): HTMLElement {
     h(
       "section",
       { class: "panel week-panel" },
-      h("p", { class: "eyebrow" }, `${game.week}주차 · ${WEEK_THEMES[game.week]}`),
+      h("p", { class: "eyebrow" }, `${game.week}주차 · ${theme}`),
       h("h2", { class: "panel-title" }, "이번 주 이야기"),
-      h("p", { class: "week-desc" }, WEEK_DESCRIPTIONS[game.week]),
+      h("p", { class: "week-desc" }, getWeekDescriptionForPack(pack, game.week)),
       h(
         "ol",
         { class: "week-schedule" },
@@ -413,7 +418,7 @@ export function renderClassroom(): HTMLElement {
         h(
           "div",
           {},
-          h("p", { class: "eyebrow" }, `${game.week}주차 · 월요일 · ${WEEK_THEMES[game.week]}`),
+          h("p", { class: "eyebrow" }, `${game.week}주차 · 월요일 · ${theme}`),
           h("h1", { class: "page-title" }, `${game.className} 교실 배치도`),
           h("p", { class: "page-sub" }, "책상과 모둠을 살펴보고, 오늘의 결정을 시작해요."),
         ),
@@ -441,7 +446,7 @@ export function renderClassroom(): HTMLElement {
               h("div", {}, h("h2", { id: "board-title", class: "panel-title" }, "우리 반 교실"), h("p", { class: "panel-hint" }, "4개 모둠 · 8개 책상 · 책상을 누르면 학생 카드가 열려요.")),
               groupLegend,
             ),
-            h("div", { class: "board-frame" }, svgElement, mobileBuilt.element),
+            h("div", { class: "board-frame" }, svgElement, overlayElement, mobileBuilt.element),
           ),
           cardRegion,
           studentListSection,

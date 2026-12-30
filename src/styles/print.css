@@ -484,6 +484,239 @@
   white-space: nowrap;
 }
 
+/* ───────── 잉크 절약 템플릿: 색면·배경을 걷어내고 선과 점선만 ───────── */
+
+.page-print[data-template="ink"] .sheet {
+  --ink: #1c1c1c;
+  --ink-soft: #2c2c2c;
+  --muted: #4b4b4b;
+  --line: #c8c8c8;
+  --line-strong: #5a5a5a;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-soft: #f5f5f5;
+  --accent: #2b2b2b;
+  --accent-ink: #1c1c1c;
+  --accent-soft: #ffffff;
+  --metric-participation: #2b2b2b;
+  --metric-participation-ink: #1c1c1c;
+  --metric-participation-soft: #ffffff;
+  --metric-safety: #2b2b2b;
+  --metric-safety-ink: #1c1c1c;
+  --metric-safety-soft: #ffffff;
+  --metric-fairness: #2b2b2b;
+  --metric-fairness-ink: #1c1c1c;
+  --metric-fairness-soft: #ffffff;
+  --metric-responsibility: #2b2b2b;
+  --metric-responsibility-ink: #1c1c1c;
+  --metric-responsibility-soft: #ffffff;
+  background: #ffffff;
+}
+
+.page-print[data-template="ink"] .print-metric {
+  border-top: 0.7mm solid #2b2b2b;
+  border-bottom: 0.25mm solid #8a8a8a;
+  border-radius: 0;
+  background: #ffffff;
+}
+
+.page-print[data-template="ink"] .print-chart .line-chart {
+  background: #ffffff;
+  border: 0.25mm solid #c8c8c8;
+}
+
+.page-print[data-template="ink"] .print-students li {
+  background: #ffffff;
+  border-left: 0.7mm solid #2b2b2b;
+  border-top: 0.25mm solid #d0d0d0;
+  border-bottom: 0.25mm solid #d0d0d0;
+  border-radius: 0;
+}
+
+.page-print[data-template="ink"] .sheet-tags .tag,
+.page-print[data-template="ink"] .print-weekly-head .tag {
+  background: #ffffff;
+  color: #2b2b2b;
+  border-color: #777777;
+}
+
+.page-print[data-template="ink"] .sheet .data-table thead th,
+.page-print[data-template="ink"] .sheet-log-table thead th {
+  background: #f0f0f0;
+}
+
+.page-print[data-template="ink"] .print-final-a {
+  background: #ffffff;
+  border: 0.25mm solid #c8c8c8;
+}
+
+/* ───────── 워크시트 템플릿: 직접 쓰는 빈칸 ───────── */
+
+.sheet-worksheet .print-answer-lines {
+  gap: 6mm;
+  margin-top: 2mm;
+}
+
+.sheet-worksheet .print-answer-lines span {
+  height: 4mm;
+}
+
+.sheet-worksheet .print-weekly-memo.is-empty {
+  height: 4.5mm;
+  margin-top: 0.8mm;
+  border-bottom: 0.25mm solid var(--line-strong);
+}
+
+/* ───────── 역할 카드·토론 질문 카드 ───────── */
+
+.role-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4mm;
+}
+
+.role-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2mm;
+  min-height: 92mm;
+  padding: 3.6mm 4.2mm;
+  background: #fffdf8;
+  border: 0.5mm solid var(--line-strong);
+  border-radius: 3mm;
+  break-inside: avoid;
+}
+
+.role-card-head {
+  display: flex;
+  align-items: center;
+  gap: 2.5mm;
+  padding-bottom: 2mm;
+  border-bottom: 0.3mm dashed var(--line-strong);
+}
+
+.role-card-num {
+  flex-shrink: 0;
+  width: 10mm;
+  height: 10mm;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-family: var(--font-display);
+  font-size: 13pt;
+  font-weight: 700;
+}
+
+.role-card-name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16pt;
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+.role-card-mission {
+  margin: 0.6mm 0 0;
+  font-size: 9pt;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+
+.role-card-label {
+  margin: 0;
+  font-size: 7.6pt;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.role-card-duties {
+  margin: 0;
+  padding-left: 4.5mm;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5mm;
+  font-size: 9.6pt;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.role-card-tip {
+  margin: auto 0 0;
+  padding: 2mm 2.5mm;
+  border-radius: 1.5mm;
+  background: var(--surface);
+  font-size: 8.6pt;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.role-sheet-note {
+  margin: 0;
+  font-size: 8.4pt;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.question-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4mm;
+}
+
+.question-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2mm;
+  min-height: 58mm;
+  padding: 4mm 4.5mm;
+  background: #fffdf8;
+  border: 0.5mm solid var(--line-strong);
+  border-radius: 3mm;
+  break-inside: avoid;
+}
+
+.question-card-num {
+  align-self: flex-start;
+  padding: 0.5mm 2.2mm;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 8pt;
+  font-weight: 800;
+}
+
+.question-card-text {
+  flex: 1;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 13pt;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+.question-card-foot {
+  margin: 0;
+  padding-top: 1.6mm;
+  border-top: 0.25mm dashed var(--line);
+  font-size: 8pt;
+  color: var(--muted);
+}
+
+@media screen and (max-width: 640px) {
+  .role-card-grid,
+  .question-card-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .role-card,
+  .question-card {
+    min-height: 0;
+  }
+}
+
 /* ───────── 화면이 좁을 때: 종이를 세로 카드로 ───────── */
 
 @media screen and (max-width: 860px) {

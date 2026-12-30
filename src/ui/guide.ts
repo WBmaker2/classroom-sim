@@ -26,6 +26,11 @@ export function openGuideModal(): void {
     "div",
     { class: "guide" },
     h(
+      "p",
+      { class: "guide-lead" },
+      "수업 운영 모드에서 40분 타이머, 토론 질문 카드 6장, 모둠 역할 카드 인쇄, 같은 시드로 시작하는 QR 코드, 카드별 교사용 해설을 함께 쓸 수 있어요.",
+    ),
+    h(
       "section",
       { class: "guide-section" },
       h("h3", {}, "40분 수업 흐름"),

@@ -9,25 +9,30 @@ import { renderDecision } from "../ui/decision-card.ts";
 import { renderEnding } from "../ui/ending.ts";
 import { renderHome } from "../ui/home.ts";
 import { renderSiteFooter, renderSiteHeader } from "../ui/layout.ts";
+import { renderLessonMode } from "../ui/lesson-mode.ts";
 import { renderPrintCard } from "../ui/print-card.ts";
+import { renderPrintRoles } from "../ui/print-roles.ts";
 import { renderResult } from "../ui/result-panel.ts";
 import { renderWeekSummary } from "../ui/week-summary.ts";
 import { clear, mount } from "../ui/dom.ts";
 import { store } from "./store.ts";
 
-export type RoutePath = "/home" | "/class" | "/decision" | "/result" | "/week" | "/ending" | "/print";
+export type RoutePath = "/home" | "/class" | "/decision" | "/result" | "/week" | "/ending" | "/print" | "/lesson" | "/print-roles";
 
-const ROUTES = new Set<string>(["/home", "/class", "/decision", "/result", "/week", "/ending", "/print"]);
+const ROUTES = new Set<string>(["/home", "/class", "/decision", "/result", "/week", "/ending", "/print", "/lesson", "/print-roles"]);
 
 export function normalizeHash(hash: string): string {
   const cleaned = hash.replace(/^#/, "");
-  if (!cleaned || cleaned === "/") return "/home";
-  return cleaned.startsWith("/") ? cleaned : `/${cleaned}`;
+  const pathPart = cleaned.split("?")[0] ?? "";
+  if (!pathPart || pathPart === "/") return "/home";
+  return pathPart.startsWith("/") ? pathPart : `/${pathPart}`;
 }
 
 export function resolvePath(rawPath: string, game: GameState | null): { path: RoutePath; redirect: boolean } {
   if (!ROUTES.has(rawPath)) return { path: "/home", redirect: true };
   const known = rawPath as RoutePath;
+  // 수업 운영 모드와 역할 카드 인쇄는 학급 진행 여부와 상관없이 항상 열 수 있다.
+  if (known === "/lesson" || known === "/print-roles") return { path: known, redirect: false };
   if (!game) {
     return known === "/home" ? { path: "/home", redirect: false } : { path: "/home", redirect: true };
   }
@@ -51,22 +56,24 @@ export function resolvePath(rawPath: string, game: GameState | null): { path: Ro
 
 function titleFor(path: RoutePath, game: GameState | null): string {
   const app = "가상 학급 경영 시뮬레이터";
+  if (path === "/lesson") return `수업 운영 모드 · ${app}`;
+  if (path === "/print-roles") return `역할·질문 카드 인쇄 · ${app}`;
   if (path === "/home" || !game) return app;
   switch (path) {
     case "/class":
       return `${game.className} 교실 배치도 · ${app}`;
     case "/decision":
-      return `${getDecisionCardForWeek(game.week, 0).title} · ${app}`;
+      return `${getDecisionCardForWeek(game.week, 0, game.packId).title} · ${app}`;
     case "/result": {
       if (game.phase === "decisionResult" && game.lastDecision) {
-        const card = getDecisionCardById(game.lastDecision.cardId);
+        const card = getDecisionCardById(game.lastDecision.cardId, game.packId);
         return `${card?.title ?? "결정"} 결과 · ${app}`;
       }
       if (game.phase === "event" && game.currentEventId) {
-        return `${getEventCardById(game.currentEventId)?.title ?? "사건"} · ${app}`;
+        return `${getEventCardById(game.currentEventId, game.packId)?.title ?? "사건"} · ${app}`;
       }
       if (game.phase === "eventResult" && game.lastEvent) {
-        return `${getEventCardById(game.lastEvent.cardId)?.title ?? "사건"} 결과 · ${app}`;
+        return `${getEventCardById(game.lastEvent.cardId, game.packId)?.title ?? "사건"} 결과 · ${app}`;
       }
       return `결과 · ${app}`;
     }
@@ -95,6 +102,10 @@ function renderView(path: RoutePath): HTMLElement {
       return renderEnding();
     case "/print":
       return renderPrintCard();
+    case "/lesson":
+      return renderLessonMode();
+    case "/print-roles":
+      return renderPrintRoles();
   }
 }
 
@@ -107,11 +118,12 @@ function renderResolved(path: RoutePath): void {
   if (!app) return;
   const game = store.getGame();
   const view = renderView(path);
-  if (path === "/print") {
+  if (path === "/print" || path === "/print-roles") {
     clear(app);
     app.appendChild(view);
   } else {
-    mount(app, renderSiteHeader(path === "/home" ? "home" : "game"), view, renderSiteFooter());
+    const variant = path === "/home" || path === "/lesson" ? "home" : "game";
+    mount(app, renderSiteHeader(variant), view, renderSiteFooter());
   }
 
   const routeChanged = lastPath !== null && lastPath !== path;

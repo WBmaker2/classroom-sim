@@ -1,7 +1,17 @@
+import { readFile } from "node:fs/promises";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 const STATE_KEY = "classroom-sim:v1:state";
 const RUNS_KEY = "classroom-sim:v1:runs";
+
+async function expectNoAxeViolations(page: Page, label: string): Promise<void> {
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  const summary = results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+  expect(summary, `${label} 화면 axe 위반`).toEqual([]);
+}
 
 async function startClass(page: Page, options: { name?: string; seed?: string } = {}): Promise<void> {
   await page.goto("/#/home");
@@ -95,7 +105,7 @@ test.describe("가상 학급 경영 시뮬레이터", () => {
     await expect(page.locator(".student-list .student-list-item")).toHaveCount(8);
 
     const firstName = (await page.locator(".classroom-svg .desk .desk-name").first().textContent())!.trim();
-    await page.locator(".classroom-svg .desk").first().click();
+    await page.locator(".desk-hit").first().click();
     const card = page.locator("#student-card-title");
     await expect(card).toHaveText(firstName);
     await expect(page.locator(".student-card")).toContainText("관찰 메모");
@@ -199,14 +209,33 @@ test.describe("가상 학급 경영 시뮬레이터", () => {
     await expect(page.locator(".site-header, .site-footer")).toHaveCount(0);
     await expect(page.locator(".sheet").first()).toBeVisible();
 
-    const pdf = await page.pdf({
-      printBackground: true,
-      preferCSSPageSize: true,
-      margin: { top: "0", bottom: "0", left: "0", right: "0" },
-      displayHeaderFooter: false,
-    });
-    const pageCount = (pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length;
-    expect(pageCount).toBe(2);
+    const pdfPages = async (): Promise<number> => {
+      const pdf = await page.pdf({
+        printBackground: true,
+        preferCSSPageSize: true,
+        margin: { top: "0", bottom: "0", left: "0", right: "0" },
+        displayHeaderFooter: false,
+      });
+      return (pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+    };
+    expect(await pdfPages()).toBe(2);
+
+    // 잉크 절약 템플릿: 색면을 걷어내고도 A4 2장
+    await page.emulateMedia({ media: "screen" });
+    await page.locator('input[name="print-template"][value="ink"]').check();
+    await expect(page.locator(".page-print")).toHaveAttribute("data-template", "ink");
+    await expect(page.locator(".print-template-note")).toContainText("잉크를 아껴요");
+    await page.emulateMedia({ media: "print" });
+    expect(await pdfPages()).toBe(2);
+
+    // 워크시트 템플릿: 최종 성찰이 빈칸으로 인쇄된다.
+    await page.emulateMedia({ media: "screen" });
+    await page.locator('input[name="print-template"][value="worksheet"]').check();
+    await expect(page.locator(".page-print")).toHaveAttribute("data-template", "worksheet");
+    await expect(page.locator(".sheet-worksheet .print-answer-lines")).toHaveCount(3);
+    await expect(page.locator(".sheet-worksheet")).not.toContainText("첫 자리 배치에서 공정함과 편안함을 함께 고민했어요.");
+    await page.emulateMedia({ media: "print" });
+    expect(await pdfPages()).toBe(2);
   });
 
   test("지난 운영 기록 3개 상한·보기·삭제 2차 확인·같은 시드로 다시", async ({ page }) => {
@@ -232,6 +261,19 @@ test.describe("가상 학급 경영 시뮬레이터", () => {
     await page.reload();
     await expect(page.locator(".run-card")).toHaveCount(3);
     await expect(page.locator(".run-card .run-name")).toHaveText(["기록 5", "기록 4", "기록 3"]);
+
+    // 학급 비교 보드: 2~3개 선택, 두 개 밑으로는 줄일 수 없다.
+    await page.getByRole("button", { name: "학급 비교 보드" }).click();
+    const board = page.getByRole("dialog", { name: "학급 비교 보드" });
+    await expect(board).toBeVisible();
+    await expect(board.locator(".compare-check")).toHaveCount(3);
+    await expect(board.locator(".compare-metrics-table")).toBeVisible();
+    await board.locator('input[name="compare-run"]').nth(0).uncheck();
+    await board.locator('input[name="compare-run"]').nth(1).uncheck();
+    await expect(board.locator('input[name="compare-run"]:checked')).toHaveCount(2);
+    await expect(board.locator(".compare-hint")).toContainText("두 개 이상");
+    await page.keyboard.press("Escape");
+    await expect(board).toHaveCount(0);
 
     await page.getByRole("button", { name: "보기" }).first().click();
     const detail = page.getByRole("dialog");
@@ -360,5 +402,162 @@ test.describe("가상 학급 경영 시뮬레이터", () => {
     await expect(page.locator(".classroom-svg")).toBeHidden();
     const classOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(classOverflow).toBeLessThanOrEqual(0);
+  });
+
+  test("지표 예측→실제 비교와 이번 주 분기 비교", async ({ page }) => {
+    await startClass(page, { name: "예측 반", seed: "4821" });
+    await page.getByRole("link", { name: "오늘의 결정 보러 가기" }).click();
+    await expect(page).toHaveURL(/#\/decision/);
+    await page.getByRole("button", { name: "공정 예상: 오름" }).click();
+    await page.getByRole("button", { name: "안전 예상: 내림" }).click();
+    await page.locator("#prediction").fill("공정은 오르고 안전은 내려갈 것 같아요");
+    await page.locator('input[name="decision-option"]').first().check();
+    await page.getByRole("button", { name: "이 선택을 한다" }).click();
+    await expect(page).toHaveURL(/#\/result/);
+    await expect(page.locator(".prediction-compare-item")).toHaveCount(2);
+    await expect(page.locator(".prediction-compare")).toContainText("예상과 같았어요");
+    await expect(page.locator(".prediction-compare")).toContainText("예상과 달랐어요");
+
+    // 다시 하기 → 예측 초기화, 다른 선택 → 이전 선택과 비교
+    await page.getByRole("button", { name: "이번 주 다시 하기" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "이번 주 다시 하기" }).click();
+    await expect(page).toHaveURL(/#\/decision/);
+    await expect(page.locator(".direction-toggle[aria-pressed='true']")).toHaveCount(0);
+    await expect(page.locator('input[name="decision-option"]:checked')).toHaveCount(0);
+    await page.locator('input[name="decision-option"]').nth(1).check();
+    await page.getByRole("button", { name: "이 선택을 한다" }).click();
+    await expect(page).toHaveURL(/#\/result/);
+    await expect(page.locator(".result-branch-compare .branch-card")).toHaveCount(2);
+    await expect(page.locator(".result-branch-compare")).toContainText("무작위 추첨으로 정한다");
+    await expect(page.locator(".result-branch-compare")).toContainText("친한 친구끼리 앉게 한다");
+
+    await page.getByRole("button", { name: "화요일 사건 보기" }).click();
+    await finishEvents(page);
+    await expect(page.locator(".week-branch-compare .branch-card")).toHaveCount(2);
+    await expect(page.locator(".week-branch-compare")).toContainText("이전 도전 1");
+    await expect(page.locator(".week-branch-compare")).toContainText("지금 · 주간 반성");
+  });
+
+  test("수업 운영 모드: 타이머·질문 덱·시드 QR·역할/질문 카드 인쇄", async ({ page }) => {
+    await page.goto("/#/home");
+    await page.getByRole("link", { name: "수업 운영 모드 열기" }).click();
+    await expect(page).toHaveURL(/#\/lesson/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("수업 운영 모드");
+    await expect(page.locator("#lesson-timer")).toHaveText("40:00");
+    await page.getByRole("button", { name: "타이머 시작" }).click();
+    await expect.poll(async () => page.locator("#lesson-timer").textContent()).not.toBe("40:00");
+    await page.getByRole("button", { name: "일시정지" }).click();
+    await page.getByRole("button", { name: "다음 질문 →" }).click();
+    await expect(page.locator(".question-count")).toHaveText("질문 2 / 6");
+
+    await page.locator("#lesson-share-seed").fill("2026");
+    await page.getByRole("button", { name: "QR 코드 만들기" }).click();
+    const qr = page.locator(".qr-image");
+    await expect(qr).toBeVisible();
+    await expect(qr).toHaveAttribute("src", /^data:image\/png;base64,/);
+    await expect(page.locator(".qr-link-text")).toContainText("seed=2026");
+    await expect(page.locator(".qr-link-text")).toContainText("pack=core");
+
+    await page.getByRole("link", { name: "역할·질문 카드 인쇄" }).click();
+    await expect(page).toHaveURL(/#\/print-roles/);
+    await expect(page.locator(".sheet")).toHaveCount(2);
+    await expect(page.locator(".role-card")).toHaveCount(4);
+    await expect(page.locator(".question-card")).toHaveCount(6);
+    await expect(page.locator(".page-print-roles")).toContainText("실제 학생/교사 평가 아님");
+    const pdf = await page.pdf({
+      printBackground: true,
+      preferCSSPageSize: true,
+      margin: { top: "0", bottom: "0", left: "0", right: "0" },
+      displayHeaderFooter: false,
+    });
+    expect((pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length).toBe(2);
+  });
+
+  test("확장 팩 선택과 교사용 사용자 팩 저장", async ({ page }) => {
+    await page.goto("/#/home");
+    await page.locator("#pack-id").selectOption("pack-exam");
+    await expect(page.locator(".pack-preview")).toContainText("시험 기간");
+    await page.getByLabel("가상 학급 별칭").fill("시험 반");
+    await page.getByLabel("시드").fill("2026");
+    await page.getByRole("button", { name: "새 학급 시작" }).click();
+    await expect(page).toHaveURL(/#\/class/);
+    await expect(page.locator(".class-topbar")).toContainText("시험");
+    const saved = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || "null"), STATE_KEY);
+    expect(saved.packId).toBe("pack-exam");
+    expect(saved.pendingCardId).toMatch(/^ex-/);
+
+    await page.locator("a.brand").click();
+    await expect(page).toHaveURL(/#\/home/);
+    await page.getByRole("button", { name: "교사용 팩 편집" }).click();
+    const dialog = page.getByRole("dialog", { name: "교사용 팩 편집" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "검증하고 저장" }).click();
+    await expect(dialog.locator(".pack-status")).toContainText("사용자 팩을 저장했어요");
+    await dialog.getByRole("button", { name: "닫기" }).last().click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator("#pack-id option")).toHaveCount(6);
+    await expect(page.locator("#pack-id")).toContainText("(사본)");
+  });
+
+  test("고대비 설정과 백업 내보내기·가져오기", async ({ page }) => {
+    await startClass(page, { name: "백업 반", seed: "314" });
+    await page.getByRole("button", { name: "메뉴" }).click();
+    await page.getByRole("button", { name: "설정" }).click();
+    const settings = page.getByRole("dialog", { name: "설정" });
+    await expect(settings).toBeVisible();
+
+    const downloadPromise = page.waitForEvent("download");
+    await settings.getByRole("button", { name: "백업 내보내기" }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/^classroom-sim-backup-\d{8}\.json$/);
+    const savedPath = await download.path();
+    expect(savedPath).toBeTruthy();
+    const backup = JSON.parse(await readFile(savedPath!, "utf8"));
+    expect(backup.app).toBe("classroom-sim");
+    expect(backup.state.className).toBe("백업 반");
+
+    await settings.locator('input[name="settings-contrast"]').check();
+    await expect(page.locator("html")).toHaveAttribute("data-contrast", "high");
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-contrast", "high");
+    await expect(page.locator(".class-topbar")).toContainText("백업 반");
+
+    await page.evaluate(() => localStorage.clear());
+    await page.goto("/#/home");
+    await page.reload();
+    await page.getByRole("button", { name: "설정" }).click();
+    const settings2 = page.getByRole("dialog", { name: "설정" });
+    await settings2.locator("#settings-import-file").setInputFiles(savedPath!);
+    const confirm = page.getByRole("dialog", { name: "백업을 가져올까요?" });
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole("button", { name: "백업 가져오기" }).click();
+    await expect(settings2).toHaveCount(0);
+    await expect(page.locator(".continue-box")).toContainText("백업 반");
+    await expect(page.locator("html")).toHaveAttribute("data-contrast", "high");
+  });
+
+  test("axe 접근성 자동 검사: 홈·수업 운영·교실·의사결정·결과", async ({ page }) => {
+    await page.goto("/#/home");
+    await expect(page.locator(".page.home")).toBeVisible();
+    await expectNoAxeViolations(page, "홈");
+
+    await page.getByRole("link", { name: "수업 운영 모드 열기" }).click();
+    await expect(page.locator(".page-lesson")).toBeVisible();
+    await expectNoAxeViolations(page, "수업 운영 모드");
+
+    await page.goto("/#/home");
+    await startClass(page, { name: "접근성 반", seed: "5" });
+    await expectNoAxeViolations(page, "교실 배치도");
+
+    await page.getByRole("link", { name: "오늘의 결정 보러 가기" }).click();
+    await expect(page.locator(".page-decision")).toBeVisible();
+    await expectNoAxeViolations(page, "의사결정");
+
+    await page.locator('input[name="decision-option"]').first().check();
+    await page.getByRole("button", { name: "이 선택을 한다" }).click();
+    await expect(page.locator(".page-result")).toBeVisible();
+    await expectNoAxeViolations(page, "결과");
   });
 });

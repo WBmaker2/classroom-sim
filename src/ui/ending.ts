@@ -1,7 +1,7 @@
 // 최종 결산 화면: 4지표 해석, 주차별 라인 차트와 수치 표, 우리 반 이야기, 학생 소회, 최종 성찰.
 
 import { store } from "../app/store.ts";
-import { DISCLAIMER, FINAL_REFLECTION_QUESTIONS } from "../data/content.ts";
+import { DISCLAIMER } from "../data/content.ts";
 import {
   METRIC_KEYS,
   METRIC_LABEL,
@@ -174,7 +174,8 @@ function buildFinalReflectionForm(ending: EndingReport): HTMLElement {
   return h(
     "div",
     { class: "final-reflection-list" },
-    FINAL_REFLECTION_QUESTIONS.map((question, index) => {
+    ending.finalReflection.map((item, index) => {
+      const question = item.q;
       const answer = ending.finalReflection[index]?.a ?? "";
       const counter = h("span", { class: "char-count", "aria-hidden": "true" }, `${answer.length}/200`);
       const textarea = h("textarea", {

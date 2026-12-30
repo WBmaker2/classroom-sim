@@ -2,7 +2,7 @@
 // 지표 변화는 색·화살표만이 아니라 숫자와 문장으로 함께 보여 준다.
 
 import { store } from "../app/store.ts";
-import { CARD_CATEGORY_LABELS, WEEK_THEMES } from "../data/content.ts";
+import { CARD_CATEGORY_LABELS } from "../data/content.ts";
 import {
   getDecisionCardById,
   getEventCardById,
@@ -11,15 +11,17 @@ import {
   getWeekDecisionTags,
   resolveEvent,
 } from "../domain/content.ts";
+import { getPackById, getWeekThemeForPack } from "../domain/packs.ts";
 import {
   METRIC_KEYS,
   METRIC_LABEL,
   formatMetricChange,
   metricDirection,
 } from "../domain/metrics.ts";
-import type { DecisionOption, DecisionResult, EventCard, GameState } from "../domain/types.ts";
+import type { DecisionOption, DecisionResult, EventCard, GameState, MetricKey, PredictedDirection } from "../domain/types.ts";
+import { renderBranchGrid, type BranchColumn } from "./branch-compare.ts";
 import { avatar, tagList } from "./components.ts";
-import { h, qs, qsa } from "./dom.ts";
+import { h, qs, qsa, type Child } from "./dom.ts";
 import { iconArrowRight } from "./icons.ts";
 import { openConfirmDialog } from "./modal.ts";
 
@@ -100,7 +102,68 @@ function buildReasonsSection(result: DecisionResult): HTMLElement {
   );
 }
 
-function buildResultBody(result: DecisionResult, options: { prediction?: string }): HTMLElement {
+const DIRECTION_LABEL: Record<PredictedDirection, string> = { up: "오름", down: "내림", same: "그대로" };
+const DIRECTION_ARROW: Record<PredictedDirection, string> = { up: "↑", down: "↓", same: "→" };
+
+function actualDirection(delta: number): PredictedDirection {
+  return delta > 0 ? "up" : delta < 0 ? "down" : "same";
+}
+
+/** 선택 전 지표별 예상과 실제 변화를 점수 없이 나란히 보여 준다. */
+function buildPredictionCompare(state: GameState, result: DecisionResult): HTMLElement | null {
+  const predicted = state.predictedDirections ?? {};
+  const keys = METRIC_KEYS.filter((key) => predicted[key] !== undefined);
+  if (keys.length === 0) return null;
+  return h(
+    "section",
+    { class: "prediction-compare", "aria-labelledby": "prediction-compare-title" },
+    h("h2", { id: "prediction-compare-title", class: "result-subtitle" }, "예상과 실제"),
+    h("p", { class: "prediction-compare-note" }, "점수를 매기는 화면이 아니에요. 생각과 실제가 어떻게 달랐는지 살펴보세요."),
+    h(
+      "ul",
+      { class: "prediction-compare-list" },
+      keys.map((key: MetricKey) => {
+        const expected = predicted[key]!;
+        const delta = result.deltas[key];
+        const actual = actualDirection(delta);
+        const matched = expected === actual;
+        return h(
+          "li",
+          { class: `prediction-compare-item metric-${key} ${matched ? "is-match" : "is-diff"}` },
+          h("span", { class: "prediction-compare-metric" }, METRIC_LABEL[key]),
+          h("span", { class: "prediction-chip is-expected" }, h("span", { "aria-hidden": "true" }, DIRECTION_ARROW[expected]), ` 예상 ${DIRECTION_LABEL[expected]}`),
+          h(
+            "span",
+            { class: "prediction-chip is-actual" },
+            h("span", { "aria-hidden": "true" }, DIRECTION_ARROW[actual]),
+            ` 실제 ${DIRECTION_LABEL[actual]} (${delta > 0 ? `+${delta}` : delta})`,
+          ),
+          h("span", { class: "prediction-compare-status" }, matched ? "예상과 같았어요" : "예상과 달랐어요"),
+        );
+      }),
+    ),
+  );
+}
+
+function buildDecisionBranchCompare(state: GameState, result: DecisionResult, currentOptionLabel: string): HTMLElement | null {
+  const branches = (state.weekBranches ?? []).filter((branch) => branch.week === state.week && branch.decision).slice(-2);
+  if (branches.length === 0) return null;
+  const columns: BranchColumn[] = branches.map((branch, index) => ({
+    tag: `이전 선택 ${index + 1}${branch.stage !== "decision" ? ` · ${branch.stageLabel}` : ""}`,
+    label: branch.decision!.optionLabel,
+    deltas: branch.decision!.deltas,
+    note: branch.decision!.predicted ? `예상: “${branch.decision!.predicted}”` : undefined,
+  }));
+  columns.push({ tag: "지금 선택", label: currentOptionLabel, deltas: result.deltas, current: true });
+  return renderBranchGrid(
+    "이전 선택과 비교",
+    "다시 하기 전 선택과 지금 선택의 결정 결과를 나란히 놓고 살펴보세요.",
+    columns,
+    "result-branch-compare",
+  );
+}
+
+function buildResultBody(result: DecisionResult, options: { prediction?: string; extra?: Child }): HTMLElement {
   const hasPrediction = Boolean(options.prediction && options.prediction.trim().length > 0);
   return h(
     "div",
@@ -114,6 +177,7 @@ function buildResultBody(result: DecisionResult, options: { prediction?: string 
           h("span", { class: "prediction-recall-hint" }, "실제 변화와 나란히 놓고 살펴보세요."),
         )
       : null,
+    options.extra,
     buildMetricsSection(result),
     h("div", { class: "result-columns" }, buildReactionsSection(result), buildReasonsSection(result)),
   );
@@ -149,9 +213,10 @@ function buildRedoButton(): HTMLButtonElement {
 
 function renderDecisionResult(state: GameState): HTMLElement {
   const entry = state.lastDecision!;
-  const card = getDecisionCardById(entry.cardId)!;
+  const card = getDecisionCardById(entry.cardId, state.packId)!;
   const option = card.options.find((candidate) => candidate.id === entry.optionId)!;
   const result = entry.result;
+  const theme = getWeekThemeForPack(getPackById(state.packId), state.week);
   const announcement = announcementFor(`${card.title} 결정 결과`, result);
 
   return h(
@@ -172,11 +237,14 @@ function renderDecisionResult(state: GameState): HTMLElement {
         h(
           "header",
           { class: "result-head" },
-          h("p", { class: "eyebrow" }, `${state.week}주차 · 월요일 · ${WEEK_THEMES[state.week]}`),
+          h("p", { class: "eyebrow" }, `${state.week}주차 · 월요일 · ${theme}`),
           h("h1", { id: "result-title", class: "page-title" }, `${card.title} 결과`),
           h("p", { class: "result-choice" }, h("span", { class: "result-choice-label" }, "선택한 길"), h("strong", {}, option.label)),
         ),
-        buildResultBody(result, { prediction: state.predicted }),
+        buildResultBody(result, {
+          prediction: state.predicted,
+          extra: [buildPredictionCompare(state, result), buildDecisionBranchCompare(state, result, option.label)],
+        }),
         card.reflectionPrompt
           ? h(
               "aside",
@@ -266,7 +334,7 @@ function buildEventOptionFieldset(options: readonly DecisionOption[], question: 
 }
 
 function renderEventCard(state: GameState): HTMLElement {
-  const event = getEventCardById(state.currentEventId ?? "")!;
+  const event = getEventCardById(state.currentEventId ?? "", state.packId)!;
   const resolved = resolveEvent(event, getWeekDecisionTags(state));
   const dayLabel = getEventDayLabel(state.eventCursor);
   const categoryLabel = CARD_CATEGORY_LABELS[event.category] ?? event.category;
@@ -355,9 +423,10 @@ function renderEventCard(state: GameState): HTMLElement {
 
 function renderEventResult(state: GameState): HTMLElement {
   const entry = state.lastEvent!;
-  const event = getEventCardById(entry.cardId) as EventCard;
+  const event = getEventCardById(entry.cardId, state.packId) as EventCard;
   const option = getEventOptionById(event, entry.optionId, entry.variantTag);
   const result = entry.result;
+  const theme = getWeekThemeForPack(getPackById(state.packId), state.week);
   const dayLabel = getEventDayLabel(state.eventCursor);
   const totalEvents = state.pendingEventIds.length;
   const hasNextEvent = state.eventCursor + 1 < totalEvents;
@@ -393,7 +462,7 @@ function renderEventResult(state: GameState): HTMLElement {
         h(
           "header",
           { class: "result-head" },
-          h("p", { class: "eyebrow" }, `${state.week}주차 · ${dayLabel} · ${WEEK_THEMES[state.week]}`),
+          h("p", { class: "eyebrow" }, `${state.week}주차 · ${dayLabel} · ${theme}`),
           h("h1", { id: "result-title", class: "page-title" }, `${event.title} 결과`),
           h("p", { class: "result-choice" }, h("span", { class: "result-choice-label" }, event.kind === "auto" ? "지켜본 장면" : "선택한 길"), h("strong", {}, option?.label ?? entry.optionId)),
         ),

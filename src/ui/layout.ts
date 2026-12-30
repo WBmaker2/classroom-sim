@@ -1,7 +1,8 @@
 // 공통 머리말·바닥글·게임 메뉴 모달.
 
 import { store } from "../app/store.ts";
-import { DISCLAIMER, WEEK_THEMES } from "../data/content.ts";
+import { DISCLAIMER } from "../data/content.ts";
+import { getPackById, getWeekThemeForPack } from "../domain/packs.ts";
 import { h } from "./dom.ts";
 import { openGuideModal } from "./guide.ts";
 import { brandMark, iconBook, iconInfo } from "./icons.ts";
@@ -94,12 +95,15 @@ function openGameMenuModal(): void {
               "p",
               { class: "game-menu-summary" },
               h("strong", {}, game.className),
-              h("span", {}, `${game.week}주차 · ${WEEK_THEMES[game.week]} · 시드 ${game.seed}`),
+              h("span", {}, `${game.week}주차 · ${getWeekThemeForPack(getPackById(game.packId), game.week)} · 시드 ${game.seed}`),
             )
           : null,
         h(
           "div",
           { class: "menu-list" },
+          item("수업 운영 모드", () => schedule(() => {
+            window.location.hash = "#/lesson";
+          })),
           item("수업 가이드", () => schedule(() => openGuideModal())),
           item("설정", () => schedule(() => openSettingsModal())),
           item("홈으로", () => schedule(() => {

@@ -1,10 +1,11 @@
 // 금요일 주간 반성 화면: 지표 변화 그래프, 가장 큰 변화, 반응 2개, 사건 요약, 성찰 폼.
 
 import { store } from "../app/store.ts";
-import { WEEK_THEMES } from "../data/content.ts";
+import { getDecisionCardById } from "../domain/content.ts";
 import { formatMetricChange, METRIC_KEYS, METRIC_LABEL } from "../domain/metrics.ts";
 import { buildWeeklySummary } from "../domain/reflection.ts";
 import type { WeeklySummary } from "../domain/types.ts";
+import { renderBranchGrid, type BranchColumn } from "./branch-compare.ts";
 import { avatar, metricDeltaChip } from "./components.ts";
 import { h, s } from "./dom.ts";
 import { iconArrowRight } from "./icons.ts";
@@ -87,6 +88,29 @@ export function renderWeekSummary(): HTMLElement {
   const biggestSentence = biggest.changed
     ? `${subjectLabel(biggest.metric)} ${Math.abs(biggest.delta)} ${biggest.delta > 0 ? "올랐어요" : "낮아졌어요"}. 이번 주 선택이 가장 크게 남긴 흔적이에요.`
     : "이번 주에는 지표가 크게 흔들리지 않았어요. 작은 변화도 선택의 결과로 남아 있어요.";
+
+  // 이번 주 다시 하기로 버린 도전이 있으면 현재 주간 결과와 나란히 비교한다.
+  const currentCard = state.lastDecision ? getDecisionCardById(state.lastDecision.cardId, state.packId) : undefined;
+  const currentOption = currentCard?.options.find((option) => option.id === state.lastDecision?.optionId);
+  const currentLabel = currentOption?.label ?? "지금 선택";
+  const weekBranches = (state.weekBranches ?? []).filter((branch) => branch.week === state.week).slice(-2);
+  const branchCompare = weekBranches.length > 0
+    ? renderBranchGrid(
+        "이번 주 다른 선택과 비교",
+        "같은 주를 다르게 운영했을 때 지표가 어떻게 달라졌는지 살펴보세요. 버린 도전은 다시 하기 직전 단계까지의 기록이에요.",
+        [
+          ...weekBranches.map((branch, index): BranchColumn => ({
+            tag: `이전 도전 ${index + 1} · ${branch.stageLabel}`,
+            label: branch.decision?.optionLabel ?? "결정 전",
+            deltas: branch.deltas,
+            endMetrics: branch.endMetrics,
+            note: branch.stage === "week" ? "주간 반성까지 마친 뒤 다시 시작했어요." : `${branch.stageLabel}에 다시 시작한 기록이에요.`,
+          })),
+          { tag: "지금 · 주간 반성", label: currentLabel, deltas: summary.deltas, endMetrics: summary.endMetrics, current: true },
+        ],
+        "week-branch-compare",
+      )
+    : null;
 
   const hintBox = h("p", { class: "tag-hint", role: "status" });
   const existing = state.reflections.find((reflection) => reflection.week === state.week);
@@ -215,7 +239,7 @@ export function renderWeekSummary(): HTMLElement {
         h(
           "div",
           {},
-          h("p", { class: "eyebrow" }, `${state.week}주차 · 금요일 · ${WEEK_THEMES[state.week]}`),
+          h("p", { class: "eyebrow" }, `${state.week}주차 · 금요일 · ${summary.theme}`),
           h("h1", { class: "page-title" }, `${state.week}주차를 돌아보며`),
           h("p", { class: "page-sub" }, "이번 주 우리 반의 변화를 살펴보고, 다음 주에 이어 갈 생각을 남겨요."),
         ),
@@ -240,6 +264,7 @@ export function renderWeekSummary(): HTMLElement {
               h("p", {}, biggestSentence),
             ),
           ),
+          branchCompare,
           h(
             "div",
             { class: "week-two-col" },

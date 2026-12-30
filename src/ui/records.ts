@@ -5,6 +5,7 @@ import { DISCLAIMER } from "../data/content.ts";
 import { getDayLabel } from "../domain/content.ts";
 import { METRIC_KEYS, METRIC_LABEL, formatDeltaValue } from "../domain/metrics.ts";
 import type { RunSummary } from "../domain/types.ts";
+import { openComparisonBoard } from "./comparison-board.ts";
 import { formatDateKorean, metricPill, tagList } from "./components.ts";
 import { h } from "./dom.ts";
 import { confirmTwice, openConfirmDialog, openModal } from "./modal.ts";
@@ -132,7 +133,14 @@ export function renderRunsSection(): HTMLElement {
       "div",
       { class: "runs-heading" },
       h("div", {}, h("p", { class: "eyebrow" }, "이 기기에만 저장되는 기록"), h("h2", { id: "runs-title", class: "section-title" }, "지난 운영")),
-      h("p", { class: "runs-note" }, "최근 3개까지 보관해요."),
+      h(
+        "div",
+        { class: "runs-heading-actions" },
+        h("p", { class: "runs-note" }, runs.length >= 2 ? "최근 3개까지 보관해요. 두 개 이상이면 나란히 비교할 수 있어요." : "최근 3개까지 보관해요."),
+        runs.length >= 2
+          ? h("button", { type: "button", class: "btn btn-secondary", onClick: () => openComparisonBoard() }, "학급 비교 보드")
+          : null,
+      ),
     ),
     runs.length === 0
       ? h(

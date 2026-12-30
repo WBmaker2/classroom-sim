@@ -26,7 +26,8 @@ export default defineConfig({
   plugins: [
     injectCsp(),
     VitePWA({
-      registerType: "autoUpdate",
+      // 새 서비스 워커가 준비되면 조용히 바꾸지 않고 배너로 업데이트를 묻는다.
+      registerType: "prompt",
       injectRegister: false,
       includeAssets: ["icons/favicon.svg", "icons/apple-touch-icon.png"],
       manifest: {
@@ -53,8 +54,6 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,svg,png,webmanifest}"],
         navigateFallback: "index.html",
         cleanupOutdatedCaches: true,
-        clientsClaim: true,
-        skipWaiting: true,
       },
     }),
   ],

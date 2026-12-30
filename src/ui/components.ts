@@ -27,8 +27,9 @@ export function metricDeltaChip(metric: MetricKey, delta: number): HTMLElement {
   const description = delta > 0 ? `${Math.abs(delta)} 올랐어요` : delta < 0 ? `${Math.abs(delta)} 낮아졌어요` : "그대로예요";
   return h(
     "span",
-    { class: `delta-chip delta-${direction} metric-${metric}`, "aria-label": `${METRIC_LABEL[metric]} ${description}` },
+    { class: `delta-chip delta-${direction} metric-${metric}` },
     h("span", { "aria-hidden": "true" }, `${arrow} ${formatDeltaValue(delta)}`),
+    h("span", { class: "sr-only" }, `${METRIC_LABEL[metric]} ${description}`),
   );
 }
 
