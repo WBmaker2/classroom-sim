@@ -1,0 +1,356 @@
+// 주간 반성, 최종 결산, "우리 반 이야기", 운영 요약 생성.
+
+import {
+  CONTENT_PACK,
+  DISCLAIMER,
+  REFLECTION_TAGS,
+  WEEKLY_REFLECTION_QUESTIONS,
+  WEEK_THEMES,
+} from "../data/content.ts";
+import { describeChoiceLog, getEventOptionById, getEventCardById } from "./content.ts";
+import {
+  METRIC_KEYS,
+  METRIC_LABEL,
+  cloneMetrics,
+  interpretLevel,
+  metricDeltas,
+  metricReading,
+} from "./metrics.ts";
+import { rngFromSeed } from "./rng.ts";
+import type {
+  EndingChoice,
+  EndingReport,
+  GameState,
+  MetricKey,
+  MetricReading,
+  RunSummary,
+  StudentProfile,
+  StudentReflection,
+  WeeklySummary,
+} from "./types.ts";
+
+/** 주간 반성 화면에 필요한 모든 값을 계산한다. */
+export function buildWeeklySummary(state: GameState): WeeklySummary {
+  const startMetrics = cloneMetrics(state.weekStartSnapshot?.classMetrics ?? state.classMetrics);
+  const endMetrics = cloneMetrics(state.classMetrics);
+  const deltas = metricDeltas(startMetrics, endMetrics);
+
+  let biggestMetric: MetricKey = METRIC_KEYS[0];
+  let biggestAbs = -1;
+  for (const key of METRIC_KEYS) {
+    const abs = Math.abs(deltas[key]);
+    if (abs > biggestAbs) {
+      biggestAbs = abs;
+      biggestMetric = key;
+    }
+  }
+  const biggestDelta = deltas[biggestMetric];
+
+  const eventSummaries = state.weekEvents.map((item) => {
+    const card = getEventCardById(item.cardId);
+    const option = card ? getEventOptionById(card, item.optionId) : undefined;
+    return {
+      cardId: item.cardId,
+      title: card?.title ?? item.cardId,
+      optionLabel: option?.label ?? item.optionId,
+      deltas: cloneMetrics(item.deltas),
+    };
+  });
+
+  const reactions = (state.lastDecision?.result.reactions ?? []).slice(0, 2).map((reaction) => ({ ...reaction }));
+
+  return {
+    week: state.week,
+    theme: WEEK_THEMES[state.week],
+    startMetrics,
+    endMetrics,
+    deltas,
+    biggestChange: { metric: biggestMetric, delta: biggestDelta, changed: biggestDelta !== 0 },
+    reactions,
+    events: eventSummaries,
+    questions: [...WEEKLY_REFLECTION_QUESTIONS[state.week]] as [string, string],
+    suggestedTags: [...REFLECTION_TAGS],
+  };
+}
+
+type ThemeClause = { tags: string[]; clause: string };
+
+const THEME_CLAUSES: ThemeClause[] = [
+  { tags: ["민주", "투표"], clause: "함께 의견을 모아 약속을 정하고" },
+  { tags: ["자율", "선택", "학생 의견"], clause: "학생들이 직접 고르고 스스로 책임지며" },
+  { tags: ["질서", "명확", "규칙", "기준"], clause: "분명한 약속으로 하루를 정돈하고" },
+  { tags: ["공정", "순서", "기회"], clause: "모두에게 고른 기회를 주려 노력하고" },
+  { tags: ["배려", "지원", "경청", "초대"], clause: "어려운 순간에 서로의 이야기를 들으며" },
+  { tags: ["책임", "협력", "점검"], clause: "맡은 일을 함께 나누어 해내고" },
+  { tags: ["친구", "어울림", "관계"], clause: "서로를 알아 가는 시간을 만들고" },
+  { tags: ["기록", "이야기", "마무리"], clause: "4주를 이야기로 남기며" },
+];
+
+function countTags(state: GameState): Map<string, number> {
+  const counts = new Map<string, number>();
+  const add = (tag: string, weight: number) => {
+    counts.set(tag, (counts.get(tag) ?? 0) + weight);
+  };
+  for (const entry of state.choiceLog) {
+    const description = describeChoiceLog(entry);
+    for (const tag of description.tags) add(tag, entry.day === 1 ? 2 : 1);
+  }
+  for (const reflection of state.reflections) {
+    for (const tag of reflection.tags) {
+      if (tag.includes("공정")) add("공정", 1);
+      else if (tag.includes("규칙")) add("규칙", 1);
+      else if (tag.includes("학생 의견")) add("학생 의견", 1);
+      else if (tag.includes("배려")) add("배려", 1);
+      else if (tag.includes("책임")) add("책임", 1);
+    }
+  }
+  return counts;
+}
+
+function buildOpeningSentence(state: GameState): string {
+  const counts = countTags(state);
+  const scored = THEME_CLAUSES.map((theme, index) => ({
+    theme,
+    index,
+    score: theme.tags.reduce((sum, tag) => sum + (counts.get(tag) ?? 0), 0),
+  }));
+  const chosen = scored
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, 2);
+
+  if (chosen.length === 0) {
+    return "우리 반은 4주 동안 작은 결정을 하나씩 함께 풀어 가며 4주를 보냈어요.";
+  }
+  if (chosen.length === 1) {
+    return `우리 반은 4주 동안 ${chosen[0].theme.clause} 4주를 보냈어요.`;
+  }
+  return `우리 반은 4주 동안 ${chosen[0].theme.clause} ${chosen[1].theme.clause} 4주를 보냈어요.`;
+}
+
+const SUBJECT_PARTICLE: Record<MetricKey, string> = {
+  participation: "참여가",
+  safety: "안전이",
+  fairness: "공정이",
+  responsibility: "책임이",
+};
+
+const TOPIC_PARTICLE: Record<MetricKey, string> = {
+  participation: "참여는",
+  safety: "안전은",
+  fairness: "공정은",
+  responsibility: "책임은",
+};
+
+function endingPlacePhrase(metric: MetricKey, value: number): string {
+  const level = interpretLevel(value);
+  if (level === "꾸준함") return "꾸준한 자리";
+  if (level === "더 키워 볼 여지") return "더 키워 볼 여지가 있는 자리";
+  switch (metric) {
+    case "participation":
+      return "활발한 자리";
+    case "safety":
+      return "든든한 자리";
+    case "fairness":
+      return "고르게 퍼진 자리";
+    case "responsibility":
+      return "단단한 자리";
+  }
+}
+
+function buildStorySentences(state: GameState): string[] {
+  const opening = buildOpeningSentence(state);
+  const m = state.classMetrics;
+  const summary = `그 결과 참여 ${m.participation}, 안전 ${m.safety}, 공정 ${m.fairness}, 책임 ${m.responsibility}로 마무리되었어요.`;
+
+  const gains = metricDeltas(state.initialMetrics, state.classMetrics);
+  let grownMetric: MetricKey | null = null;
+  let grownValue = 0;
+  for (const key of METRIC_KEYS) {
+    if (gains[key] > grownValue) {
+      grownValue = gains[key];
+      grownMetric = key;
+    }
+  }
+  let lowestMetric: MetricKey = METRIC_KEYS[0];
+  for (const key of METRIC_KEYS) {
+    if (m[key] < m[lowestMetric]) lowestMetric = key;
+  }
+
+  let growthSentence: string;
+  if (grownMetric && grownValue > 0) {
+    growthSentence = `처음보다 ${SUBJECT_PARTICLE[grownMetric]} ${grownValue}만큼 자랐고, ${TOPIC_PARTICLE[lowestMetric]} ${m[lowestMetric]}로 ${endingPlacePhrase(lowestMetric, m[lowestMetric])}예요.`;
+  } else {
+    const values = METRIC_KEYS.map((key) => m[key]);
+    growthSentence = `처음과 견주어 크게 오른 지표는 없었지만, 네 지표 모두 ${Math.min(...values)}~${Math.max(...values)} 사이에서 꾸준히 이어졌어요.`;
+  }
+
+  const closing =
+    "정답이 하나인 선택은 없었지만, 각 선택이 누구에게 어떤 영향을 주었는지 돌아보는 마음이 우리 반의 다음 약속이 될 거예요.";
+  return [opening, summary, growthSentence, closing];
+}
+
+const STUDENT_TEMPLATES: Record<MetricKey, { up: string[]; down: string[] }> = {
+  participation: {
+    up: [
+      "내 의견을 낼 기회가 생겨 수업 시간이 기다려졌어요.",
+      "친구들과 함께 이야기할 일이 많아 즐거웠어요.",
+      "먼저 손을 들어 볼 용기가 조금 생겼어요.",
+    ],
+    down: [
+      "가끔은 조용히 있고 싶었지만, 곁에서 챙겨 줘서 고마웠어요.",
+      "발표할 기회가 줄어 아쉬웠지만 다음에 다시 해 보고 싶어요.",
+      "내 이야기를 덜 나눈 것 같아 다음에는 조금 더 말해 볼래요.",
+    ],
+  },
+  safety: {
+    up: [
+      "교실이 편안해서 하루를 보내기가 한결 수월했어요.",
+      "내 속도를 지켜 줄 수 있는 순간이 있어 마음이 놓였어요.",
+      "곁에 믿을 만한 친구가 있어 학교 오는 길이 가벼웠어요.",
+    ],
+    down: [
+      "조금 긴장되는 순간도 있었지만, 친구들과 이야기하며 괜찮아졌어요.",
+      "편안함이 조금 흔들렸지만 다음에는 더 편한 자리를 찾고 싶어요.",
+      "마음이 조심스러울 때도 있었는데, 다음에는 먼저 이야기해 볼래요.",
+    ],
+  },
+  fairness: {
+    up: [
+      "모두에게 같은 기회를 주려는 모습이 공평하게 느껴졌어요.",
+      "규칙이 한쪽으로 치우치지 않아 믿음이 갔어요.",
+      "차례를 고르게 나누는 모습을 보며 배운 점이 많아요.",
+    ],
+    down: [
+      "조금 아쉬운 순간도 있었지만, 다음에는 더 고르게 나눌 수 있을 거예요.",
+      "누군가는 양보하고 누군가는 더 가져간 적이 있었어요. 다음엔 함께 나누고 싶어요.",
+      "기준이 조금 아쉬웠지만, 함께 이야기하면 나아질 것 같아요.",
+    ],
+  },
+  responsibility: {
+    up: [
+      "맡은 일을 끝까지 해내는 게 뿌듯했어요.",
+      "내가 고른 일을 스스로 챙기며 책임감이 자랐어요.",
+      "작은 약속 하나를 지킬 때마다 마음이 단단해졌어요.",
+    ],
+    down: [
+      "해야 할 일을 놓친 적도 있지만, 다음에는 계획을 세워 해 보고 싶어요.",
+      "내 몫을 조금 더 챙겨 보면 좋겠다고 생각했어요.",
+      "다음에는 조금 더 미리 준비해서 맡은 일을 끝까지 해 볼래요.",
+    ],
+  },
+};
+
+const NEUTRAL_TEMPLATES = [
+  "4주 동안 함께한 순간들이 오래 기억에 남을 것 같아요.",
+  "우리 반의 이야기를 옆에서 지켜보며 많은 걸 배웠어요.",
+];
+
+function buildStudentReflection(state: GameState, profile: StudentProfile): StudentReflection {
+  const finalMetrics = state.students.find((student) => student.id === profile.id)?.metrics ?? profile.initial;
+  const changes = metricDeltas(profile.initial, finalMetrics);
+
+  let topMetric: MetricKey | null = null;
+  let topAbs = 0;
+  let topDelta = 0;
+  for (const key of METRIC_KEYS) {
+    const abs = Math.abs(changes[key]);
+    if (abs > topAbs) {
+      topAbs = abs;
+      topMetric = key;
+      topDelta = changes[key];
+    }
+  }
+  const rng = rngFromSeed(`student-reflection:${state.seed}:${profile.id}:${topMetric ?? "neutral"}:${topDelta > 0 ? "up" : "down"}`);
+  let text: string;
+  if (!topMetric || topDelta === 0) {
+    text = NEUTRAL_TEMPLATES[rng.int(0, NEUTRAL_TEMPLATES.length - 1)];
+  } else {
+    const templates = STUDENT_TEMPLATES[topMetric][topDelta > 0 ? "up" : "down"];
+    text = templates[rng.int(0, templates.length - 1)];
+  }
+  return { studentId: profile.id, name: profile.name, text };
+}
+
+function collectTopTags(state: GameState): string[] {
+  const counts = new Map<string, number>();
+  const order: string[] = [];
+  const add = (tag: string, weight: number) => {
+    if (!tag) return;
+    if (!counts.has(tag)) order.push(tag);
+    counts.set(tag, (counts.get(tag) ?? 0) + weight);
+  };
+  for (const entry of state.choiceLog) {
+    const description = describeChoiceLog(entry);
+    for (const tag of description.tags) add(tag, entry.day === 1 ? 2 : 1);
+  }
+  for (const reflection of state.reflections) {
+    for (const tag of reflection.tags) add(tag, 1);
+  }
+  return order
+    .map((tag, index) => ({ tag, index, count: counts.get(tag) ?? 0 }))
+    .sort((a, b) => b.count - a.count || a.index - b.index)
+    .map((entry) => entry.tag);
+}
+
+/** 4주 결산 화면과 인쇄 카드에 필요한 모든 값을 만든다. */
+export function buildEnding(state: GameState): EndingReport {
+  const metricReadings: MetricReading[] = METRIC_KEYS.map((metric) => ({
+    metric,
+    label: METRIC_LABEL[metric],
+    value: state.classMetrics[metric],
+    level: interpretLevel(state.classMetrics[metric]),
+    reading: metricReading(metric, state.classMetrics[metric]),
+  }));
+
+  const storySentences = buildStorySentences(state);
+  const choices: EndingChoice[] = state.choiceLog.map((entry) => describeChoiceLog(entry));
+  const finalReflection = CONTENT_PACK.finalReflectionQuestions.map((question, index) => ({
+    q: question,
+    a: state.finalReflection[index]?.a ?? "",
+  }));
+  const sortedHistory = [...state.history]
+    .map((item) => ({ week: item.week, metrics: cloneMetrics(item.metrics) }))
+    .sort((a, b) => a.week - b.week);
+
+  return {
+    className: state.className,
+    seed: state.seed,
+    metrics: cloneMetrics(state.classMetrics),
+    initialMetrics: cloneMetrics(state.initialMetrics),
+    history: sortedHistory,
+    metricReadings,
+    story: storySentences.join(" "),
+    storySentences,
+    topTags: collectTopTags(state).slice(0, 6),
+    studentReflections: state.profiles.map((profile) => buildStudentReflection(state, profile)),
+    choices,
+    reflections: state.reflections.map((reflection) => ({
+      week: reflection.week,
+      tags: [...reflection.tags],
+      memo: reflection.memo,
+    })),
+    finalReflection,
+    disclaimer: DISCLAIMER,
+  };
+}
+
+/** 완료 운영을 지난 운영 기록에 저장할 요약으로 바꾼다. */
+export function buildRunSummary(state: GameState, now: Date = new Date()): RunSummary {
+  const ending = buildEnding(state);
+  const cardIds = state.choiceLog.filter((entry) => entry.day === 1).map((entry) => entry.cardId);
+  return {
+    id: `${state.seed}-${now.getTime()}`,
+    seed: state.seed,
+    className: state.className,
+    date: now.toISOString(),
+    metrics: cloneMetrics(state.classMetrics),
+    initialMetrics: cloneMetrics(state.initialMetrics),
+    tags: ending.topTags.slice(0, 5),
+    cardIds,
+    history: ending.history.map((item) => ({ week: item.week, metrics: cloneMetrics(item.metrics) })),
+    choices: ending.choices.map((choice) => ({ ...choice, tags: [...choice.tags] })),
+    story: ending.story,
+    weeklyReflectionCount: state.reflections.length,
+  };
+}
