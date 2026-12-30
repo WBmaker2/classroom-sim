@@ -7,5 +7,6 @@ test-results
 playwright-report
 .taste-skill
 .superpowers
+.qa
 .DS_Store
 *.log
