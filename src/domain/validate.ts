@@ -382,10 +382,15 @@ function validateDecisionCards(
   rawCards: unknown,
   studentIds: Set<string>,
   allCardIds: Set<string>,
+  mini: boolean,
 ): Map<number, Set<string>> {
   const tagsByWeek = collectWeekTags(rawCards);
-  if (!Array.isArray(rawCards) || rawCards.length !== 16) {
-    errors.push(`의사결정 카드는 16장이어야 합니다. (현재 ${Array.isArray(rawCards) ? rawCards.length : 0}장)`);
+  if (!mini) {
+    if (!Array.isArray(rawCards) || rawCards.length !== 16) {
+      errors.push(`의사결정 카드는 16장이어야 합니다. (현재 ${Array.isArray(rawCards) ? rawCards.length : 0}장)`);
+    }
+  } else if (!Array.isArray(rawCards) || rawCards.length < 4 || rawCards.length > 16) {
+    errors.push(`미니 팩의 의사결정 카드는 4~16장이어야 합니다. (현재 ${Array.isArray(rawCards) ? rawCards.length : 0}장)`);
   }
   if (!Array.isArray(rawCards)) return tagsByWeek;
   const counts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
@@ -449,7 +454,11 @@ function validateDecisionCards(
   });
 
   for (const week of [1, 2, 3, 4]) {
-    if (counts[week] !== 4) {
+    if (mini) {
+      if (counts[week] < 1 || counts[week] > 4) {
+        errors.push(`${week}주차 의사결정 카드는 1~4장이어야 합니다. (현재 ${counts[week]}장)`);
+      }
+    } else if (counts[week] !== 4) {
       errors.push(`${week}주차 의사결정 카드는 4장이어야 합니다. (현재 ${counts[week]}장)`);
     }
   }
@@ -598,10 +607,38 @@ export function validateContentPack(pack: unknown): ValidationResult {
   if (pack.version !== 1) errors.push("콘텐츠 팩 version은 1이어야 합니다.");
   checkText(errors, "packId", pack.packId, "팩 id", 1, 40);
   checkText(errors, "title", pack.title, "팩 제목", 1, 60);
+  if (pack.kind !== undefined && pack.kind !== "core" && pack.kind !== "mini") {
+    errors.push("팩 kind는 core 또는 mini여야 합니다.");
+  }
+  const mini = pack.kind === "mini";
+  if (pack.description !== undefined) {
+    checkText(errors, "description", pack.description, "팩 설명", 1, 160);
+  }
+  if (pack.difficulty !== undefined && !["elem", "middle", "high"].includes(String(pack.difficulty))) {
+    errors.push("팩 difficulty는 elem, middle, high 중 하나여야 합니다.");
+  }
+  if (pack.weekThemes !== undefined) {
+    if (!isRecord(pack.weekThemes)) {
+      errors.push("weekThemes는 객체여야 합니다.");
+    } else {
+      for (const week of [1, 2, 3, 4]) {
+        checkText(errors, `weekThemes[${week}]`, pack.weekThemes[String(week)], "주차 주제", 1, 30);
+      }
+    }
+  }
+  if (pack.weekDescriptions !== undefined) {
+    if (!isRecord(pack.weekDescriptions)) {
+      errors.push("weekDescriptions는 객체여야 합니다.");
+    } else {
+      for (const week of [1, 2, 3, 4]) {
+        checkText(errors, `weekDescriptions[${week}]`, pack.weekDescriptions[String(week)], "주차 설명", 1, 120);
+      }
+    }
+  }
 
   const studentIds = validateStudents(errors, pack.students);
   const allCardIds = new Set<string>();
-  const tagsByWeek = validateDecisionCards(errors, pack.decisionCards, studentIds, allCardIds);
+  const tagsByWeek = validateDecisionCards(errors, pack.decisionCards, studentIds, allCardIds, mini);
   validateEventCards(errors, pack.eventCards, studentIds, allCardIds, tagsByWeek);
   validateReflectionQuestions(errors, pack);
   return { ok: errors.length === 0, errors };

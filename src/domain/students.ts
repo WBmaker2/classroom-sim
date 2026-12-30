@@ -140,11 +140,13 @@ export function createInitialState(
   className: string,
   pendingCardId: string,
   settings: AppSettings = DEFAULT_SETTINGS,
+  packId = "core",
 ): GameState {
   const init = createClass(seed, className, settings);
   return {
     seed,
     className: init.className,
+    packId,
     week: 1 as Week,
     phase: "decision",
     students: init.students,
@@ -155,6 +157,8 @@ export function createInitialState(
     choiceLog: [],
     reflections: [],
     predicted: "",
+    predictedDirections: {},
+    weekBranches: [],
     pendingCardId,
     pendingEventIds: [],
     eventCursor: 0,

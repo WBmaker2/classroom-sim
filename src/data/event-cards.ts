@@ -804,3 +804,36 @@ export const EVENT_CARDS: EventCard[] = [
     ],
   },
 ];
+
+// 관찰 사건 선택지마다 세 번째 학생 반응을 더해 한 장면을 여러 시선으로 읽을 수 있게 한다.
+const EXTRA_OBSERVE_REACTIONS: Record<string, [studentId: string, text: string]> = {
+  "e1-1:observe": ["s6", "먼저 인사한 친구 덕분에 하루가 가벼워요."],
+  "e1-2:observe": ["s4", "첫 약속을 지키니 마음이 차분해져요."],
+  "e1-2:observe-autonomy": ["s5", "스스로 지킨 약속이라 더 뿌듯해요."],
+  "e1-2:observe-order": ["s7", "정해진 순서를 따르니 마음이 놓여요."],
+  "e2-2:observe": ["s1", "모둠과 함께 점검하니 긴장이 조금 줄어요."],
+  "e2-2:observe-friends": ["s3", "친구들이 웃는 사이에서 나도 조금 편해졌어요."],
+  "e2-2:observe-mixed": ["s7", "낯설지만 차분히 준비할 수 있었어요."],
+  "e3-1:observe": ["s1", "예산을 다시 살피니 아쉽지만 이해돼요."],
+  "e3-1:observe-safety": ["s2", "안전용품이 그대로라 든든해요."],
+  "e3-1:observe-mood": ["s6", "남은 예산으로 재미있는 방법을 찾아봤어요."],
+  "e4-2:observe": ["s3", "마지막 정리를 함께하니 마음이 차분해져요."],
+  "e4-2:observe-record": ["s5", "내 이야기를 글로 남기니 뿌듯해요."],
+  "e4-2:observe-showcase": ["s4", "친구들의 발표를 보며 많이 배웠어요."],
+  "e4-2:observe-notes": ["s2", "고마운 마음을 전할 수 있어 좋았어요."],
+};
+
+for (const event of EVENT_CARDS) {
+  const fill = (options: { id: string; studentReactions: { studentId: string; text: string }[] }[]): void => {
+    for (const option of options) {
+      const extra = EXTRA_OBSERVE_REACTIONS[`${event.id}:${option.id}`];
+      if (extra && option.studentReactions.length === 2) {
+        option.studentReactions.push({ studentId: extra[0], text: extra[1] });
+      }
+    }
+  };
+  fill(event.options);
+  for (const variant of event.variants ?? []) {
+    if (variant.options) fill(variant.options);
+  }
+}

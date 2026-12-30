@@ -1,8 +1,7 @@
-// 콘텐츠 조회·사건 순서·선택 라벨 해석. 순수 함수만 둔다.
+// 콘텐츠 조회·사건 순서·선택 라벨 해석. 팩 ID를 받아 기본 팩(core)과 확장·사용자 팩을 함께 다룬다.
 
-import { CONTENT_PACK } from "../data/content.ts";
-import { DECISION_CARDS } from "../data/decision-cards.ts";
-import { EVENT_CARDS } from "../data/event-cards.ts";
+import { CORE_PACK } from "../data/core-pack.ts";
+import { DEFAULT_PACK_ID, getPackById, getWeekThemeForPack, packExists } from "./packs.ts";
 import { rngFromSeed, shuffle } from "./rng.ts";
 import { createInitialState } from "./students.ts";
 import { DEFAULT_SETTINGS } from "./settings.ts";
@@ -26,49 +25,44 @@ export type ResolvedEvent = {
 /** 사건은 화요일(day 2)과 목요일(day 4)에 하나씩 열린다. */
 export const EVENT_DAYS = [2, 4] as const;
 
-export function getWeekTheme(week: Week): string {
-  const themes: Record<Week, string> = {
-    1: "우리 반의 첫 규칙",
-    2: "모둠과 갈등",
-    3: "행사와 예산",
-    4: "마무리와 평가",
-  };
-  return themes[week];
+export function getWeekTheme(week: Week, packId: string = DEFAULT_PACK_ID): string {
+  return getWeekThemeForPack(getPackById(packId), week);
 }
 
-export function getDecisionCardsForWeek(week: Week): DecisionCard[] {
-  return DECISION_CARDS.filter((card) => card.week === week);
+export function getDecisionCardsForWeek(week: Week, packId: string = DEFAULT_PACK_ID): DecisionCard[] {
+  return getPackById(packId).decisionCards.filter((card) => card.week === week);
 }
 
-export function getDecisionCardForWeek(week: Week, index = 0): DecisionCard {
-  const cards = getDecisionCardsForWeek(week);
+export function getDecisionCardForWeek(week: Week, index = 0, packId: string = DEFAULT_PACK_ID): DecisionCard {
+  const cards = getDecisionCardsForWeek(week, packId);
   const card = cards[index] ?? cards[0];
   if (!card) throw new Error(`${week}주차 의사결정 카드가 없습니다.`);
   return card;
 }
 
-export function getDecisionCardById(cardId: string): DecisionCard | undefined {
-  return DECISION_CARDS.find((card) => card.id === cardId);
+export function getDecisionCardById(cardId: string, packId: string = DEFAULT_PACK_ID): DecisionCard | undefined {
+  return getPackById(packId).decisionCards.find((card) => card.id === cardId);
 }
 
-export function getEventCardsForWeek(week: Week): EventCard[] {
-  return EVENT_CARDS.filter((card) => card.week === week);
+export function getEventCardsForWeek(week: Week, packId: string = DEFAULT_PACK_ID): EventCard[] {
+  return getPackById(packId).eventCards.filter((card) => card.week === week);
 }
 
-export function getEventCardById(cardId: string): EventCard | undefined {
-  return EVENT_CARDS.find((card) => card.id === cardId);
+export function getEventCardById(cardId: string, packId: string = DEFAULT_PACK_ID): EventCard | undefined {
+  return getPackById(packId).eventCards.find((card) => card.id === cardId);
 }
 
-/** 시드로 그 주 사건 2장의 순서를 정한다. 같은 시드면 언제나 같은 순서다. */
-export function getWeekEventOrder(seed: number, week: Week): string[] {
-  const events = getEventCardsForWeek(week);
-  const rng = rngFromSeed(`events:${seed}:${week}`);
+/** 시드로 그 주 사건 2장의 순서를 정한다. 같은 시드·같은 팩이면 언제나 같은 순서다. */
+export function getWeekEventOrder(seed: number, week: Week, packId: string = DEFAULT_PACK_ID): string[] {
+  const events = getEventCardsForWeek(week, packId);
+  const prefix = packId === DEFAULT_PACK_ID ? "" : `${packId}:`;
+  const rng = rngFromSeed(`${prefix}events:${seed}:${week}`);
   return shuffle(events, rng.next).map((event) => event.id);
 }
 
-export function getWeekDecisionTags(state: Pick<GameState, "lastDecision">): string[] {
+export function getWeekDecisionTags(state: Pick<GameState, "lastDecision"> & { packId?: string }): string[] {
   if (!state.lastDecision) return [];
-  const card = getDecisionCardById(state.lastDecision.cardId);
+  const card = getDecisionCardById(state.lastDecision.cardId, state.packId ?? DEFAULT_PACK_ID);
   const option = card?.options.find((o) => o.id === state.lastDecision!.optionId);
   return option ? [...option.tags] : [];
 }
@@ -128,7 +122,7 @@ export function getDayLabel(day: number): string {
 }
 
 /** choiceLog 항목을 화면·기록용 제목·선택 라벨·태그로 바꾼다. */
-export function describeChoiceLog(entry: ChoiceLogEntry): {
+export function describeChoiceLog(entry: ChoiceLogEntry, packId: string = DEFAULT_PACK_ID): {
   week: Week;
   day: number;
   cardId: string;
@@ -137,7 +131,7 @@ export function describeChoiceLog(entry: ChoiceLogEntry): {
   optionLabel: string;
   tags: string[];
 } {
-  const decision = getDecisionCardById(entry.cardId);
+  const decision = getDecisionCardById(entry.cardId, packId);
   if (decision) {
     const option = getDecisionOptionById(decision, entry.optionId);
     return {
@@ -150,7 +144,7 @@ export function describeChoiceLog(entry: ChoiceLogEntry): {
       tags: option ? [...option.tags] : [],
     };
   }
-  const event = getEventCardById(entry.cardId);
+  const event = getEventCardById(entry.cardId, packId);
   if (event) {
     const option = getEventOptionById(event, entry.optionId);
     return {
@@ -175,9 +169,14 @@ export function describeChoiceLog(entry: ChoiceLogEntry): {
 }
 
 /** 새 게임 상태. 1주차 첫 의사결정 카드를 예약한다. */
-export function createGame(seed: number, className: string, settings: AppSettings = DEFAULT_SETTINGS): GameState {
-  return createInitialState(seed, className, getDecisionCardForWeek(1, 0).id, settings);
+export function createGame(
+  seed: number,
+  className: string,
+  settings: AppSettings = DEFAULT_SETTINGS,
+  packId: string = DEFAULT_PACK_ID,
+): GameState {
+  const safePackId = packExists(packId) ? packId : DEFAULT_PACK_ID;
+  return createInitialState(seed, className, getDecisionCardForWeek(1, 0, safePackId).id, settings, safePackId);
 }
 
-/** 콘텐츠 팩(검증용). */
-export { CONTENT_PACK };
+export { CORE_PACK };

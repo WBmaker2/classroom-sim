@@ -1,13 +1,8 @@
 // 주간 반성, 최종 결산, "우리 반 이야기", 운영 요약 생성.
 
-import {
-  CONTENT_PACK,
-  DISCLAIMER,
-  REFLECTION_TAGS,
-  WEEKLY_REFLECTION_QUESTIONS,
-  WEEK_THEMES,
-} from "../data/content.ts";
+import { DISCLAIMER, REFLECTION_TAGS } from "../data/content.ts";
 import { describeChoiceLog, getEventOptionById, getEventCardById } from "./content.ts";
+import { getPackById, getWeekDescriptionForPack, getWeekThemeForPack } from "./packs.ts";
 import {
   METRIC_KEYS,
   METRIC_LABEL,
@@ -30,6 +25,7 @@ import type {
 
 /** 주간 반성 화면에 필요한 모든 값을 계산한다. */
 export function buildWeeklySummary(state: GameState): WeeklySummary {
+  const pack = getPackById(state.packId);
   const startMetrics = cloneMetrics(state.weekStartSnapshot?.classMetrics ?? state.classMetrics);
   const endMetrics = cloneMetrics(state.classMetrics);
   const deltas = metricDeltas(startMetrics, endMetrics);
@@ -46,7 +42,7 @@ export function buildWeeklySummary(state: GameState): WeeklySummary {
   const biggestDelta = deltas[biggestMetric];
 
   const eventSummaries = state.weekEvents.map((item) => {
-    const card = getEventCardById(item.cardId);
+    const card = getEventCardById(item.cardId, state.packId);
     const option = card ? getEventOptionById(card, item.optionId) : undefined;
     return {
       cardId: item.cardId,
@@ -57,17 +53,19 @@ export function buildWeeklySummary(state: GameState): WeeklySummary {
   });
 
   const reactions = (state.lastDecision?.result.reactions ?? []).slice(0, 2).map((reaction) => ({ ...reaction }));
+  const questions = pack.weeklyReflectionQuestions[state.week] ?? ["이번 주 선택에서 가장 고민한 점은 무엇이었나요?", "다음 주에 바꿔 보고 싶은 것은 무엇인가요?"];
 
   return {
     week: state.week,
-    theme: WEEK_THEMES[state.week],
+    theme: getWeekThemeForPack(pack, state.week),
+    description: getWeekDescriptionForPack(pack, state.week),
     startMetrics,
     endMetrics,
     deltas,
     biggestChange: { metric: biggestMetric, delta: biggestDelta, changed: biggestDelta !== 0 },
     reactions,
     events: eventSummaries,
-    questions: [...WEEKLY_REFLECTION_QUESTIONS[state.week]] as [string, string],
+    questions: [questions[0], questions[1]],
     suggestedTags: [...REFLECTION_TAGS],
   };
 }
@@ -91,7 +89,7 @@ function countTags(state: GameState): Map<string, number> {
     counts.set(tag, (counts.get(tag) ?? 0) + weight);
   };
   for (const entry of state.choiceLog) {
-    const description = describeChoiceLog(entry);
+    const description = describeChoiceLog(entry, state.packId);
     for (const tag of description.tags) add(tag, entry.day === 1 ? 2 : 1);
   }
   for (const reflection of state.reflections) {
@@ -195,11 +193,17 @@ const STUDENT_TEMPLATES: Record<MetricKey, { up: string[]; down: string[] }> = {
       "내 의견을 낼 기회가 생겨 수업 시간이 기다려졌어요.",
       "친구들과 함께 이야기할 일이 많아 즐거웠어요.",
       "먼저 손을 들어 볼 용기가 조금 생겼어요.",
+      "모둠에서 내 생각을 말할 때 반응이 좋아 뿌듯했어요.",
+      "수업 시간에 질문하고 답하며 배움이 더 커졌어요.",
+      "친구들 앞에서 말하는 게 전보다 편해졌어요.",
     ],
     down: [
       "가끔은 조용히 있고 싶었지만, 곁에서 챙겨 줘서 고마웠어요.",
       "발표할 기회가 줄어 아쉬웠지만 다음에 다시 해 보고 싶어요.",
       "내 이야기를 덜 나눈 것 같아 다음에는 조금 더 말해 볼래요.",
+      "하고 싶은 말이 있어도 참았던 순간이 있었어요.",
+      "다음에는 손을 더 자주 들어 보고 싶어요.",
+      "조용히 듣는 것도 좋았지만 함께 나누고 싶어요.",
     ],
   },
   safety: {
@@ -207,11 +211,17 @@ const STUDENT_TEMPLATES: Record<MetricKey, { up: string[]; down: string[] }> = {
       "교실이 편안해서 하루를 보내기가 한결 수월했어요.",
       "내 속도를 지켜 줄 수 있는 순간이 있어 마음이 놓였어요.",
       "곁에 믿을 만한 친구가 있어 학교 오는 길이 가벼웠어요.",
+      "선생님과 친구들이 내 이야기를 들어 줘 마음이 놓였어요.",
+      "교실 규칙이 분명해서 안심하고 지낼 수 있었어요.",
+      "힘든 날에도 곁에 있어 주는 친구가 있어 든든했어요.",
     ],
     down: [
       "조금 긴장되는 순간도 있었지만, 친구들과 이야기하며 괜찮아졌어요.",
       "편안함이 조금 흔들렸지만 다음에는 더 편한 자리를 찾고 싶어요.",
       "마음이 조심스러울 때도 있었는데, 다음에는 먼저 이야기해 볼래요.",
+      "소란스러운 날에는 집중하기가 조금 힘들었어요.",
+      "내가 편하게 있을 자리를 다시 찾아보고 싶어요.",
+      "마음이 급할 때 잠시 쉬어 갈 수 있으면 좋겠어요.",
     ],
   },
   fairness: {
@@ -219,11 +229,17 @@ const STUDENT_TEMPLATES: Record<MetricKey, { up: string[]; down: string[] }> = {
       "모두에게 같은 기회를 주려는 모습이 공평하게 느껴졌어요.",
       "규칙이 한쪽으로 치우치지 않아 믿음이 갔어요.",
       "차례를 고르게 나누는 모습을 보며 배운 점이 많아요.",
+      "모둠 역할을 돌아가며 맡아 기회가 고르다고 느꼈어요.",
+      "의견이 갈릴 때도 함께 정한 기준을 지켰어요.",
+      "작은 일도 공평하게 나누려는 노력이 보였어요.",
     ],
     down: [
       "조금 아쉬운 순간도 있었지만, 다음에는 더 고르게 나눌 수 있을 거예요.",
       "누군가는 양보하고 누군가는 더 가져간 적이 있었어요. 다음엔 함께 나누고 싶어요.",
       "기준이 조금 아쉬웠지만, 함께 이야기하면 나아질 것 같아요.",
+      "친한 친구끼리 더 많이 맡는 일이 있어 아쉬웠어요.",
+      "다음에는 역할을 나눌 때 함께 의논해 보고 싶어요.",
+      "기회가 조금 더 고르게 돌아가면 좋겠어요.",
     ],
   },
   responsibility: {
@@ -231,11 +247,17 @@ const STUDENT_TEMPLATES: Record<MetricKey, { up: string[]; down: string[] }> = {
       "맡은 일을 끝까지 해내는 게 뿌듯했어요.",
       "내가 고른 일을 스스로 챙기며 책임감이 자랐어요.",
       "작은 약속 하나를 지킬 때마다 마음이 단단해졌어요.",
+      "친구가 어려워할 때 내가 맡은 일을 도울 수 있었어요.",
+      "약속한 시간을 지키니 하루가 차분하게 흘러갔어요.",
+      "내가 정한 계획을 하나씩 해내는 기분이 좋았어요.",
     ],
     down: [
       "해야 할 일을 놓친 적도 있지만, 다음에는 계획을 세워 해 보고 싶어요.",
       "내 몫을 조금 더 챙겨 보면 좋겠다고 생각했어요.",
       "다음에는 조금 더 미리 준비해서 맡은 일을 끝까지 해 볼래요.",
+      "준비물을 빠뜨려 친구에게 미안한 마음이 들었어요.",
+      "다음에는 알림을 적어 두고 잊지 않도록 해 볼래요.",
+      "작은 약속부터 다시 하나씩 지켜 보고 싶어요.",
     ],
   },
 };
@@ -243,6 +265,8 @@ const STUDENT_TEMPLATES: Record<MetricKey, { up: string[]; down: string[] }> = {
 const NEUTRAL_TEMPLATES = [
   "4주 동안 함께한 순간들이 오래 기억에 남을 것 같아요.",
   "우리 반의 이야기를 옆에서 지켜보며 많은 걸 배웠어요.",
+  "처음에는 낯설었는데 이제는 우리 반이 조금 더 가깝게 느껴져요.",
+  "4주 동안 나도 모르게 조금씩 자란 것 같아요.",
 ];
 
 function buildStudentReflection(
@@ -290,7 +314,7 @@ function collectTopTags(state: GameState): string[] {
     counts.set(tag, (counts.get(tag) ?? 0) + weight);
   };
   for (const entry of state.choiceLog) {
-    const description = describeChoiceLog(entry);
+    const description = describeChoiceLog(entry, state.packId);
     for (const tag of description.tags) add(tag, entry.day === 1 ? 2 : 1);
   }
   for (const reflection of state.reflections) {
@@ -312,9 +336,10 @@ export function buildEnding(state: GameState): EndingReport {
     reading: metricReading(metric, state.classMetrics[metric]),
   }));
 
+  const pack = getPackById(state.packId);
   const storySentences = buildStorySentences(state);
-  const choices: EndingChoice[] = state.choiceLog.map((entry) => describeChoiceLog(entry));
-  const finalReflection = CONTENT_PACK.finalReflectionQuestions.map((question, index) => ({
+  const choices: EndingChoice[] = state.choiceLog.map((entry) => describeChoiceLog(entry, state.packId));
+  const finalReflection = pack.finalReflectionQuestions.map((question, index) => ({
     q: question,
     a: state.finalReflection[index]?.a ?? "",
   }));
@@ -353,6 +378,7 @@ export function buildRunSummary(state: GameState, now: Date = new Date()): RunSu
     id: `${state.seed}-${now.getTime()}`,
     seed: state.seed,
     className: state.className,
+    packId: state.packId,
     date: now.toISOString(),
     metrics: cloneMetrics(state.classMetrics),
     initialMetrics: cloneMetrics(state.initialMetrics),
@@ -362,5 +388,6 @@ export function buildRunSummary(state: GameState, now: Date = new Date()): RunSu
     choices: ending.choices.map((choice) => ({ ...choice, tags: [...choice.tags] })),
     story: ending.story,
     weeklyReflectionCount: state.reflections.length,
+    studentReflections: ending.studentReflections.map((item) => ({ ...item })),
   };
 }

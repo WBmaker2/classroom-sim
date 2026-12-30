@@ -72,7 +72,7 @@ describe("설정 저장", () => {
   });
 
   it("유효한 설정을 저장하고 복원한다", () => {
-    const settings = { fontSize: "lg" as const, theme: "dark" as const, reducedMotion: true };
+    const settings = { fontSize: "lg" as const, theme: "dark" as const, reducedMotion: true, contrast: "high" as const };
     expect(saveSettings(settings, storage)).toBe(true);
     expect(loadSettings(storage)).toEqual(settings);
     expect(JSON.parse(storage.getItem(STORAGE_KEYS.settings)!)).toEqual(settings);

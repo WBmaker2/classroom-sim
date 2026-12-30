@@ -1,14 +1,17 @@
 // 순수 시뮬레이션 엔진. 상태를 직접 바꾸지 않고 새 상태와 결과를 돌려준다.
 // 시드 RNG는 좌석/모둠 배치에만 쓰며, 선택 적용 자체에는 무작위성이 없다.
 
-import { CONTENT_PACK, REFLECTION_TAGS } from "../data/content.ts";
+import { REFLECTION_TAGS } from "../data/content.ts";
 import {
+  describeChoiceLog,
+  getDecisionCardById,
   getDecisionCardForWeek,
   getEventDayNumber,
   getWeekDecisionTags,
   getWeekEventOrder,
   resolveEvent,
 } from "./content.ts";
+import { DEFAULT_PACK_ID, getPackById } from "./packs.ts";
 import { buildLayout, type LayoutPlan } from "./layout.ts";
 import {
   clampMetric,
@@ -32,9 +35,14 @@ import type {
   StudentProfile,
   StudentState,
   Week,
+  WeekBranch,
 } from "./types.ts";
 
 export { computeClassMetrics };
+
+function packIdOf(state: Pick<GameState, "packId">): string {
+  return state.packId ?? DEFAULT_PACK_ID;
+}
 
 const FALLBACK_REASONS = [
   "선택의 영향이 교실 곳곳에 조금씩 이어졌어요.",
@@ -69,6 +77,8 @@ function makeWeekStartSnapshot(state: GameState): GameState {
   snapshot.currentEventId = null;
   snapshot.weekEvents = [];
   snapshot.predicted = "";
+  snapshot.predictedDirections = {};
+  snapshot.weekBranches = [];
   return snapshot;
 }
 
@@ -286,7 +296,7 @@ export function applyDecision(state: GameState, card: DecisionCard, optionId: st
   working.seatOrder = seatOrder;
   working.phase = "decisionResult";
   working.pendingCardId = card.id;
-  working.pendingEventIds = getWeekEventOrder(state.seed, state.week);
+  working.pendingEventIds = getWeekEventOrder(state.seed, state.week, packIdOf(state));
   working.eventCursor = 0;
   working.currentEventId = null;
   working.lastDecision = { cardId: card.id, optionId, result: outcome.result };
@@ -408,26 +418,29 @@ export function completeWeek(state: GameState, reflection: { tags: string[]; mem
   working.history = [...state.history, { week: state.week, metrics: { ...state.classMetrics } }];
   working.reflections = [...state.reflections, { week: state.week, tags: cleanTags(reflection.tags ?? []), memo: cleanMemo }];
 
+  const packId = packIdOf(state);
   if (state.week === 4) {
+    const finalQuestions = getPackById(packId).finalReflectionQuestions;
     working.phase = "finished";
     working.pendingCardId = null;
     working.pendingEventIds = [];
     working.currentEventId = null;
     working.eventCursor = 0;
     working.weekStartSnapshot = null;
+    working.weekBranches = [];
     working.finalReflection = state.finalReflection.length === 3
       ? state.finalReflection.map((item, index) => ({
-          q: CONTENT_PACK.finalReflectionQuestions[index] ?? item.q,
+          q: finalQuestions[index] ?? item.q,
           a: item.a,
         }))
-      : CONTENT_PACK.finalReflectionQuestions.map((q) => ({ q, a: "" }));
+      : finalQuestions.map((q) => ({ q, a: "" }));
     return working;
   }
 
   const nextWeek = (state.week + 1) as Week;
   working.week = nextWeek;
   working.phase = "decision";
-  working.pendingCardId = getDecisionCardForWeek(nextWeek, 0).id;
+  working.pendingCardId = getDecisionCardForWeek(nextWeek, 0, packId).id;
   working.pendingEventIds = [];
   working.eventCursor = 0;
   working.currentEventId = null;
@@ -435,12 +448,64 @@ export function completeWeek(state: GameState, reflection: { tags: string[]; mem
   working.lastEvent = null;
   working.weekEvents = [];
   working.predicted = "";
+  working.predictedDirections = {};
+  working.weekBranches = [];
   working.finalReflection = [];
   working.weekStartSnapshot = null;
   return working;
 }
 
-/** 이번 주 시작 시점으로 되돌린다. 이전 주 history·기록은 유지된다. */
+/** 다시 하기로 버려지는 도전을 비교용 기록으로 만든다. */
+function buildWeekBranch(state: GameState): WeekBranch | null {
+  if (!state.weekStartSnapshot) return null;
+  const packId = packIdOf(state);
+  const stage: WeekBranch["stage"] = state.phase === "weekSummary" ? "week" : state.phase === "decisionResult" ? "decision" : "event";
+  const stageLabel = stage === "week" ? "주간 반성" : stage === "decision" ? "결정 직후" : "사건 진행 중";
+  const start = state.weekStartSnapshot.classMetrics;
+  const end = cloneMetrics(state.classMetrics);
+
+  let decision: WeekBranch["decision"] = null;
+  if (state.lastDecision) {
+    const card = getDecisionCardById(state.lastDecision.cardId, packId);
+    const option = card?.options.find((candidate) => candidate.id === state.lastDecision!.optionId);
+    decision = {
+      cardId: state.lastDecision.cardId,
+      cardTitle: card?.title ?? state.lastDecision.cardId,
+      optionId: state.lastDecision.optionId,
+      optionLabel: option?.label ?? state.lastDecision.optionId,
+      deltas: cloneMetrics(state.lastDecision.result.deltas),
+      predicted: state.predicted,
+      predictedDirections: { ...(state.predictedDirections ?? {}) },
+      reactions: state.lastDecision.result.reactions.map((reaction) => ({ ...reaction })),
+    };
+  }
+
+  const eventChoices = state.weekEvents.map((event, index) => {
+    const described = describeChoiceLog(
+      { week: state.week, cardId: event.cardId, optionId: event.optionId, day: getEventDayNumber(index) },
+      packId,
+    );
+    return {
+      cardId: event.cardId,
+      title: described.cardTitle,
+      optionLabel: described.optionLabel,
+      deltas: cloneMetrics(event.deltas),
+    };
+  });
+
+  return {
+    id: `${state.week}-${(state.weekBranches?.length ?? 0) + 1}`,
+    week: state.week,
+    stage,
+    stageLabel,
+    decision,
+    endMetrics: end,
+    deltas: metricDeltas(start, end),
+    eventChoices,
+  };
+}
+
+/** 이번 주 시작 시점으로 되돌린다. 이전 주 history·기록은 유지되고 버린 도전은 분기 비교에 남는다. */
 export function redoWeek(state: GameState): GameState {
   if (state.phase === "finished") {
     throw new Error("마친 운영은 이번 주 다시 하기로 되돌릴 수 없습니다.");
@@ -448,8 +513,13 @@ export function redoWeek(state: GameState): GameState {
   if (!state.weekStartSnapshot) {
     throw new Error("되돌릴 수 있는 주 시작 기록이 없습니다.");
   }
+  const branch = buildWeekBranch(state);
   const restored = cloneState(state.weekStartSnapshot);
   restored.weekStartSnapshot = null;
   restored.settings = { ...state.settings };
+  restored.predicted = "";
+  restored.predictedDirections = {};
+  const existingBranches = (state.weekBranches ?? []).filter((item) => item.week === state.week);
+  restored.weekBranches = (branch ? [...existingBranches, branch] : existingBranches).slice(-3);
   return restored;
 }

@@ -158,6 +158,12 @@ export const DECISION_CARDS: DecisionCard[] = [
             per: { noteIncludes: "조용" },
             reason: "말하기 어려운 학생은 토론에서 한 걸음 물러설 수 있어요.",
           },
+          {
+            metric: "safety",
+            base: -3,
+            per: { noteIncludes: "긴장" },
+            reason: "여러 사람 앞에서 길게 토론하면 긴장한 학생은 지칠 수 있어요.",
+          },
         ],
         studentReactions: [
           { studentId: "s4", text: "내 의견도 규칙에 들어갈 수 있어서 좋아요." },
@@ -882,7 +888,7 @@ export const DECISION_CARDS: DecisionCard[] = [
           },
           {
             metric: "safety",
-            base: -1,
+            base: -2,
             appliesTo: "all",
             reason: "초대가 부담스러운 학생은 잠시 어색할 수 있어요.",
           },

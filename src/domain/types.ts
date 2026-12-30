@@ -28,6 +28,33 @@ export type AppSettings = {
   fontSize: "md" | "lg";
   theme: "light" | "dark";
   reducedMotion: boolean;
+  contrast: "default" | "high";
+};
+
+export type PredictedDirection = "up" | "down" | "same";
+export type PredictionMap = Partial<Record<MetricKey, PredictedDirection>>;
+
+export type PackKind = "core" | "mini";
+export type Difficulty = "elem" | "middle" | "high";
+
+export type WeekBranch = {
+  id: string;
+  week: Week;
+  stage: "decision" | "event" | "week";
+  stageLabel: string;
+  decision: {
+    cardId: string;
+    cardTitle: string;
+    optionId: string;
+    optionLabel: string;
+    deltas: Metrics;
+    predicted: string;
+    predictedDirections: PredictionMap;
+    reactions: { studentId: string; name: string; text: string }[];
+  } | null;
+  endMetrics: Metrics;
+  deltas: Metrics;
+  eventChoices: { cardId: string; title: string; optionLabel: string; deltas: Metrics }[];
 };
 
 export type PerCondition = {
@@ -159,6 +186,7 @@ export type PendingEvent = {
 export type GameState = {
   seed: number;
   className: string;
+  packId: string;
   week: Week;
   phase: Phase;
   students: StudentState[];
@@ -169,6 +197,8 @@ export type GameState = {
   choiceLog: ChoiceLogEntry[];
   reflections: WeekReflection[];
   predicted: string;
+  predictedDirections: PredictionMap;
+  weekBranches: WeekBranch[];
   pendingCardId: string | null;
   pendingEventIds: string[];
   eventCursor: number;
@@ -190,6 +220,12 @@ export type ContentPack = {
   version: 1;
   packId: string;
   title: string;
+  /** core: 주차별 의사결정 4장(총 16장). mini: 주차별 1~4장(총 4~16장). 생략 시 core. */
+  kind?: PackKind;
+  description?: string;
+  difficulty?: Difficulty;
+  weekThemes?: Record<Week, string>;
+  weekDescriptions?: Record<Week, string>;
   students: StudentProfile[];
   decisionCards: DecisionCard[];
   eventCards: EventCard[];
@@ -200,6 +236,7 @@ export type ContentPack = {
 export type WeeklySummary = {
   week: Week;
   theme: string;
+  description?: string;
   startMetrics: Metrics;
   endMetrics: Metrics;
   deltas: Metrics;
@@ -255,6 +292,7 @@ export type RunSummary = {
   id: string;
   seed: number;
   className: string;
+  packId?: string;
   /** ISO 날짜 문자열 */
   date: string;
   metrics: Metrics;
@@ -265,4 +303,15 @@ export type RunSummary = {
   choices: EndingChoice[];
   story: string;
   weeklyReflectionCount: number;
+  studentReflections?: StudentReflection[];
+};
+
+export type BackupFile = {
+  app: "classroom-sim";
+  version: 1;
+  exportedAt: string;
+  state: GameState | null;
+  runs: RunSummary[];
+  settings: AppSettings;
+  packs: ContentPack[];
 };
