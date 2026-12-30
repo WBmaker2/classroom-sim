@@ -269,7 +269,8 @@ test.describe("가상 학급 경영 시뮬레이터", () => {
     await expect(board.locator(".compare-check")).toHaveCount(3);
     await expect(board.locator(".compare-metrics-table")).toBeVisible();
     await board.locator('input[name="compare-run"]').nth(0).uncheck();
-    await board.locator('input[name="compare-run"]').nth(1).uncheck();
+    // 두 개 밑으로는 줄일 수 없어 두 번째 해제는 되돌려진다.
+    await board.locator('input[name="compare-run"]').nth(1).click();
     await expect(board.locator('input[name="compare-run"]:checked')).toHaveCount(2);
     await expect(board.locator(".compare-hint")).toContainText("두 개 이상");
     await page.keyboard.press("Escape");
@@ -508,6 +509,11 @@ test.describe("가상 학급 경영 시뮬레이터", () => {
     await expect(settings.locator(".backup-reminder")).toContainText("아직 백업하지 않았어요");
     await expect(settings.locator(".backup-usage")).toContainText("이 기기 저장 용량");
 
+    await settings.locator('input[name="settings-contrast"]').check();
+    await expect(page.locator("html")).toHaveAttribute("data-contrast", "high");
+    await settings.locator('input[name="settings-readable-spacing"]').check();
+    await expect(page.locator("html")).toHaveAttribute("data-readable-spacing", "true");
+
     const downloadPromise = page.waitForEvent("download");
     await settings.getByRole("button", { name: "백업 내보내기" }).click();
     const download = await downloadPromise;
@@ -517,12 +523,10 @@ test.describe("가상 학급 경영 시뮬레이터", () => {
     const backup = JSON.parse(await readFile(savedPath!, "utf8"));
     expect(backup.app).toBe("classroom-sim");
     expect(backup.state.className).toBe("백업 반");
+    expect(backup.settings.contrast).toBe("high");
+    expect(backup.settings.readableSpacing).toBe(true);
     await expect(settings.locator(".backup-reminder")).toContainText("오늘 백업했어요");
 
-    await settings.locator('input[name="settings-contrast"]').check();
-    await expect(page.locator("html")).toHaveAttribute("data-contrast", "high");
-    await settings.locator('input[name="settings-readable-spacing"]').check();
-    await expect(page.locator("html")).toHaveAttribute("data-readable-spacing", "true");
     await page.keyboard.press("Escape");
     await expect(settings).toHaveCount(0);
     await page.reload();
@@ -542,6 +546,7 @@ test.describe("가상 학급 경영 시뮬레이터", () => {
     await expect(settings2).toHaveCount(0);
     await expect(page.locator(".continue-box")).toContainText("백업 반");
     await expect(page.locator("html")).toHaveAttribute("data-contrast", "high");
+    await expect(page.locator("html")).toHaveAttribute("data-readable-spacing", "true");
   });
 
   test("영향 학생·예측 꼬리 질문·타임라인·결과 공유·교실 비교 왕복", async ({ page }) => {
@@ -655,8 +660,9 @@ test.describe("가상 학급 경영 시뮬레이터", () => {
     const effectsBefore = await firstOption.locator(".pack-effect-row").count();
     await firstOption.getByRole("button", { name: "효과 규칙 추가" }).click();
     await expect(firstOption.locator(".pack-effect-row")).toHaveCount(effectsBefore + 1);
-    await firstOption.getByLabel("효과 1 적용 대상").selectOption("condition");
-    await expect(firstOption.locator(".pack-condition-row")).toBeVisible();
+    const firstEffect = firstOption.locator(".pack-effect-row").first();
+    await firstEffect.getByLabel("효과 1 적용 대상").selectOption("condition");
+    await expect(firstEffect.locator(".pack-condition-row")).toBeVisible();
 
     await dialog.getByRole("button", { name: "검증하고 저장" }).first().click();
     await expect(dialog.locator(".pack-status")).toContainText("사용자 팩을 저장했어요");
